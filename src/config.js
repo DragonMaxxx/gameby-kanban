@@ -77,9 +77,15 @@ function loadConfig(rawEnv = process.env) {
   const returnEmail = (env.PROTOCOL_RETURN_EMAIL || '').trim() || null;
   if (returnEmail && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(returnEmail)) throw new ConfigError('PROTOCOL_RETURN_EMAIL: podaj adres e-mail, np. rozliczenia@gameby.pl.');
 
+  // Kogo oznaczyć, gdy ktoś odda tekst do redakcji (puste = sama wiadomość na kanale, bez oznaczania).
+  const reviewPingIds = String(env.REVIEW_PING_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (reviewPingIds.some((id) => !/^\d{15,25}$/.test(id))) throw new ConfigError('REVIEW_PING_IDS: numery osób (same cyfry), oddzielone przecinkami.');
+
   return {
     token,
     guildId,
+    reviewNotify: bool(env.REVIEW_NOTIFY, true),
+    reviewPingIds: [...new Set(reviewPingIds)],
     web: {
       enabled: Boolean(clientSecret),
       clientSecret,

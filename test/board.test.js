@@ -448,3 +448,9 @@ test('cardPayload z dwoma terminami: pola Oddanie tekstu i Publikacja, „tekst 
   assert.ok(labels.includes('Terminy'), 'przycisk nazywa się Terminy');
   assert.equal(writing.components[1].components.find((b) => b.toJSON().label === 'Terminy').toJSON().custom_id, 'kb:due', 'stare karty z kb:due dalej działają');
 });
+
+test('Opublikowane: ostatnio opublikowany tekst na górze, przy równych datach nowszy post', () => {
+  const t = (id, doneAt) => ({ id, name: id, url: 'https://x', status: 'Opublikowane', doneAt });
+  const list = [t('1', '2026-10-01'), t('2', '2026-10-20T08:00:00.000Z'), t('3', '2026-10-05'), t('4', '2026-10-05'), t('5', null)];
+  assert.deepEqual(list.sort(B.newestFirst).map((x) => x.id), ['2', '4', '3', '1', '5']);
+});

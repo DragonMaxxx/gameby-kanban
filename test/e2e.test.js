@@ -1612,3 +1612,96 @@ test('przebieg z premierą: pisanie liczy wcześniejszy termin, po oddaniu tekst
     assert.doesNotMatch(JSON.stringify(f), /po terminie/, 'opublikowane nigdy nie jest po terminie, nawet z minioną premierą');
   } finally { await t.close(); }
 });
+
+// ---------------------------------------------------------------- powiadomienie o oddaniu, kolejność opublikowanych, usuwanie
+const reviewMsgs = (t) => t.fake.messagesOf(ID.ogolne).filter((m) => /czeka na redakcję/.test(m.content));
+
+test('oddanie tekstu: jedna wiadomość na kanale redakcji (przycisk i ręczny tag), bez powtórek przy innych zmianach; REVIEW_PING_IDS oznacza', async () => {
+  let current = NOW;
+  const t = await boot({ now: () => current, env: { REVIEW_PING_IDS: ID.szef } });
+  try {
+    const a = t.fake.addThread({ name: 'Recenzja A', status: 'W pisaniu' });
+    const b = t.fake.addThread({ name: 'Poradnik B', status: 'W pisaniu' });
+    await click(t, ID.autor, a.id, 'kb:go:Do redakcji');
+    await waitFor(() => reviewMsgs(t).length);
+    await sleep(150); // zdarzenie THREAD_UPDATE tej samej zmiany nie może dać drugiej wiadomości
+    assert.equal(reviewMsgs(t).length, 1);
+    const [msg] = reviewMsgs(t);
+    assert.ok(msg.content.includes('Recenzja A') && msg.content.includes(url(a.id)) && msg.content.includes(`<@${ID.autor}>`), msg.content);
+    assert.deepEqual(msg.allowed_mentions.users, [ID.szef]);
+    await click(t, ID.szef, a.id, 'kb:go:Do publikacji');
+    await click(t, ID.szef, a.id, 'kb:go:Do redakcji');
+    await sleep(150);
+    assert.equal(reviewMsgs(t).length, 1, 'cofnięcie z publikacji to nie oddanie');
+    // Poprawki i ponowne oddanie po czasie: nowa wiadomość.
+    await click(t, ID.autor, a.id, 'kb:go:W pisaniu');
+    current = new Date(NOW.getTime() + 3600 * 1000);
+    await click(t, ID.autor, a.id, 'kb:go:Do redakcji');
+    assert.ok(await waitFor(() => reviewMsgs(t).length === 2));
+    // Ręczna zmiana tagu w Discordzie.
+    const th = t.fake.thread(b.id);
+    t.fake.dispatch('THREAD_CREATE', { ...th });
+    await sleep(100);
+    th.applied_tags = [tagId('Do redakcji')];
+    t.fake.dispatch('THREAD_UPDATE', { ...th });
+    assert.ok(await waitFor(() => reviewMsgs(t).length === 3));
+    assert.match(reviewMsgs(t)[2].content, /Poradnik B/);
+  } finally { await t.close(); }
+});
+
+test('oddanie tekstu: REVIEW_NOTIFY=0 wyłącza wiadomość, a błąd wysyłki nie psuje zmiany statusu', async () => {
+  const off = await boot({ now: () => NOW, env: { REVIEW_NOTIFY: '0' } });
+  try {
+    const a = off.fake.addThread({ name: 'A', status: 'W pisaniu' });
+    await click(off, ID.autor, a.id, 'kb:go:Do redakcji');
+    await sleep(150);
+    assert.equal(reviewMsgs(off).length, 0);
+  } finally { await off.close(); }
+  const t = await boot({ now: () => NOW });
+  try {
+    const a = t.fake.addThread({ name: 'A', status: 'W pisaniu' });
+    t.fake.failures.push({ re: new RegExp(`^POST /channels/${ID.ogolne}/messages$`), status: 403, code: 50013 });
+    const ev = await click(t, ID.autor, a.id, 'kb:go:Do redakcji');
+    assert.equal(errorOf(ev), undefined);
+    assert.deepEqual(t.fake.thread(a.id).applied_tags, [tagId('Do redakcji')]);
+    assert.ok(await waitFor(() => t.logs.warn.some((l) => /powiadomić redakcji/.test(l))));
+  } finally { await t.close(); }
+});
+
+test('Opublikowane: kolejność według chwili publikacji, nie założenia posta; cofnięcie kasuje datę', async () => {
+  let current = NOW;
+  const t = await boot({ now: () => current });
+  try {
+    const old = t.fake.addThread({ name: 'Stary post', status: 'Do publikacji' });
+    const young = t.fake.addThread({ name: 'Nowy post', status: 'Do publikacji' });
+    await click(t, ID.szef, young.id, 'kb:go:Opublikowane');
+    current = new Date(NOW.getTime() + 3600 * 1000);
+    await click(t, ID.szef, old.id, 'kb:go:Opublikowane');
+    const column = async () => {
+      const embed = editOf(await t.fake.command(ID.autor, 'tablica')).embeds[0];
+      return embed.fields.find((f) => f.name.startsWith('Opublikowane')).value;
+    };
+    const value = await column();
+    assert.ok(value.indexOf('Stary post') < value.indexOf('Nowy post'), value);
+    await click(t, ID.szef, old.id, 'kb:go:Do publikacji');
+    assert.equal(stateOf(t, old.id).o, undefined);
+  } finally { await t.close(); }
+});
+
+test('/usun: tylko kierownictwo i tylko z potwierdzeniem; post znika z Discorda, stanu i tablicy', async () => {
+  const t = await boot({ now: () => NOW });
+  try {
+    const a = t.fake.addThread({ name: 'Do kosza', status: 'W pisaniu' });
+    await click(t, ID.autor, a.id, 'kb:urgent:on');
+    const usun = (user, yes, ch = a.id) => t.fake.command(user, 'usun', [opt('potwierdzam', yes, 5)], ch);
+    assert.match(editOf(await usun(ID.autor, true)).content, /kierownictwo lub moderacja/);
+    assert.match(editOf(await usun(ID.szef, false)).content, /Nic nie usunięto/);
+    assert.match(editOf(await usun(ID.szef, true, ID.ogolne)).content, /tylko w postach na forum/);
+    assert.ok(t.fake.thread(a.id), 'po odmowach post stoi');
+    assert.match(editOf(await usun(ID.szef, true)).content, /Usuwam/);
+    assert.ok(await waitFor(() => !t.fake.thread(a.id)));
+    await sleep(100);
+    assert.equal(stateOf(t, a.id), undefined);
+    assert.deepEqual(t.logs.error, []);
+  } finally { await t.close(); }
+});

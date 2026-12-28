@@ -80,6 +80,8 @@ Zadania na dalszych etapach zostają tam, gdzie są.
 - `/zadanie tytul [osoba] [termin] [publikacja] [opis]`: zakłada post na forum z kartą. `termin` to oddanie tekstu, `publikacja` to premiera lub embargo (oba opcjonalne). Z osobą: Przydzielone, bez: Pomysł.
 - `/edytuj [termin] [publikacja] [osoba] [zwolnij]`: w poście zmienia termin oddania tekstu lub termin publikacji (`brak` usuwa dany termin; drugiego to nie rusza), osobę albo zdejmuje osobę. Działa w każdym poście na forum, także założonym ręcznie.
 - `/tablica [moje] [publicznie]`: tablica jednorazowo, w jednej wiadomości (prywatnie albo na bieżący kanał redakcji). Przydaje się na telefonie, gdy nie chcesz wchodzić na kanał z tablicą.
+- `/usun potwierdzam:True`: w poście usuwa tekst z tablicy razem z całym postem i dyskusją (nieodwracalne). Tylko kierownictwo i moderacja; to samo robi przycisk **Usuń tekst** w oknie zadania na stronie.
+  Tekstu oddanego, a jeszcze nierozliczonego, bot nie usunie (zniknąłby z protokołu).
 - `/panel`: dodaje świeżą kartę do posta (zastępuje poprzednią). Przydaje się w starych postach z panelem z poprzedniej wersji bota.
 - `/podsumowanie`: to samo, co bot wysyła rano.
 - `/rozliczenia stawka | stawki | premia | social | szkic`: tylko zarząd (`FINANCE_USER_IDS`), odpowiedzi są prywatne. Opis w rozdziale „Rozliczenia” niżej.
@@ -118,6 +120,9 @@ Opcjonalnie `PROTOCOL_ISSUER` (nazwa zleceniodawcy na protokole, domyślnie `Gam
 5. **Zły miesiąc tekstu:** popraw termin oddania (`/edytuj termin:28.10` w poście). Dla zadań bez terminu: `/rozliczenia oddano data:28.10` (dzień przekazania). Bot odpowie, za który miesiąc tekst się rozliczy, i podpowie, czy trzeba odświeżyć szkic albo zrobić protokół uzupełniający.
 6. **Uzupełnienie:** teksty, które zostały poza protokołem (np. osobie brakowało stawki), rozliczysz później: `/rozliczenia szkic miesiac:2026-10` po wysłaniu tworzy protokół uzupełniający tylko z tego, co zostało. „Pomiń ten miesiąc” zamyka szkic bez rozliczania.
 
+**Odbiorca szkicu (opcjonalnie).** `/rozliczenia odbiorca osoba:@ktoś`: automatyczny szkic dostaje najpierw ta osoba i przyciskiem **Przekaż do sprawdzenia** wysyła go zarządowi. Zatwierdza dalej tylko zarząd.
+Odbiorca widzi stawki i kwoty wszystkich. Gdy nie przyjmuje wiadomości prywatnych, szkic idzie od razu do zarządu. Komenda bez osoby wyłącza ten krok.
+
 **Pierwszy miesiąc.** Teksty oddane przed wdrożeniem, które nie mają ani terminu, ani daty przekazania, szkic pokaże w menu „Zaznacz teksty oddane w: …” (tylko posty założone w tym lub poprzednim miesiącu, żeby nie wracały stare opublikowane teksty);
 zaznaczasz te, które faktycznie oddano w rozliczanym miesiącu, a szkic odświeża się sam.
 
@@ -133,6 +138,11 @@ i daj mi znać, co zmienić (albo przyślij własny wzór), a dopasuję układ i
 Raz dziennie, w dni robocze, między 9:00 a 15:00 czasu warszawskiego, na `#ogolne` w kategorii REDAKCJA (jeśli bot wystartuje później niż 9:00, nadrobi to w tym oknie).
 Sekcje: Po terminie, Termin w ciągu 3 dni, Czeka na redakcję, Gotowe do publikacji oraz **Bez osoby, do wzięcia** (do 8 pozycji; zadania z Do redakcji i Do publikacji są w swoich sekcjach). Liczy się ten termin, który pilnuje zadania (patrz „Dwa terminy”): po oddaniu tekstu zadanie jest „po terminie” dopiero wtedy, gdy minie termin publikacji, i wtedy pokazuje się w sekcji „Po terminie” zamiast w „Czeka na redakcję” (nie powtarza się w obu).
 Gdy nic nie czeka, nic nie wysyła. Podsumowanie zawiera tytuły z prywatnego forum, więc bot odmawia wysyłki na kanał widoczny dla wszystkich.
+
+## Powiadomienie o oddaniu tekstu i kolejność opublikowanych
+
+Gdy tekst przechodzi z pisania do „Do redakcji”, bot pisze o tym na kanale podsumowania dnia. `REVIEW_PING_IDS` (numery osób po przecinku) dodaje oznaczenie, `REVIEW_NOTIFY=0` wyłącza wiadomość.
+Kolumna „Opublikowane” jest ułożona od ostatnio opublikowanych. Dla tekstów opublikowanych przed tą wersją bot bierze najbliższą znaną datę (termin publikacji, oddanie, termin oddania, założenie posta).
 
 ## Uprawnienia
 

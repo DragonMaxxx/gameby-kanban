@@ -84,10 +84,25 @@ function createSettlements({
   // bo tekst rozlicza się w miesiącu, w którym autor go oddał, a nie w miesiącu poprawek czy publikacji. Datę poprawia zarząd: /rozliczenia oddano.
   // Wywoływane po zmianie statusu z karty, strony, ręcznej zmianie tagu w Discordzie i przy przeglądzie forum; powtórne wywołanie niczego nie psuje.
   function noteStatusChange(threadId, before, after) {
+    // Chwila publikacji (kolejność w „Opublikowane”); cofnięcie z „Opublikowane” ją kasuje.
+    const published = (metaOf(threadId) || {}).o;
+    if (after === 'Opublikowane' && before !== after && !published) patchMeta(threadId, { o: now().toISOString() });
+    else if (before === 'Opublikowane' && before !== after && published) patchMeta(threadId, { o: null });
     if (B.isWritingDone(before) || !B.isWritingDone(after)) return;
     const m = metaOf(threadId) || {};
     if (m.s || m.h) return;
     patchMeta(threadId, { h: today() });
+  }
+
+  // Dlaczego tego tekstu nie wolno teraz usunąć (null = wolno).
+  function deleteBlock(threadId, task) {
+    if (!enabled) return null;
+    const m = metaOf(threadId) || {};
+    if (task.assigneeId && B.isWritingDone(task.status) && !m.s) {
+      return 'Ten tekst jest oddany, ale jeszcze nierozliczony: po usunięciu nie wszedłby do protokołu. Usuń go po rozliczeniu, a jeśli to pomyłka lub test, najpierw cofnij status do „W pisaniu”.';
+    }
+    if ((Array.isArray(m.b) ? m.b : []).some((b) => b.a > 0 && !b.s)) return 'Ten tekst ma nierozliczoną premię. Usuń go po rozliczeniu albo poproś zarząd o usunięcie premii.';
+    return null;
   }
 
   // Przegląd statusów przy każdym zebraniu forum (żywa tablica co najwyżej co 10 minut, strona, podsumowanie dnia).
@@ -340,6 +355,21 @@ function createSettlements({
 
   const draftPayload = (key, rec) => ({ content: draftContent(rec), components: draftComponents(key, rec), allowedMentions: NO_MENTIONS });
 
+  // Osoba, która dostaje szkic przed zarządem (/rozliczenia odbiorca): widzi zestawienie i PDF-y, ale może je tylko przekazać dalej.
+  const firstReader = () => getFin().first || null;
+  const awaitsForward = (rec, userId) => userId === firstReader() && !rec.forwarded;
+  function payloadFor(key, rec, userId) {
+    const base = draftPayload(key, rec);
+    if (!awaitsForward(rec, userId)) return base;
+    return {
+      ...base,
+      content: `${base.content}\n**Przejrzyj i kliknij „Przekaż do sprawdzenia”. Zatwierdza zarząd.**`,
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`kb:fin:fwd:${key}`).setLabel('Przekaż do sprawdzenia').setStyle(ButtonStyle.Primary),
+      )],
+    };
+  }
+
   function confirmPayload(key, rec) {
     const r = rec.report;
     const left = [];
@@ -429,7 +459,7 @@ function createSettlements({
         for (let i = 0; i < list.length; i += MAX_DM_FILES) {
           await user.send({ content: i === 0 ? `Podgląd protokołów za ${rec.report.label} (tak będą wyglądały):` : undefined, files: list.slice(i, i + MAX_DM_FILES), allowedMentions: NO_MENTIONS });
         }
-        const msg = await user.send(draftPayload(key, rec));
+        const msg = await user.send(payloadFor(key, rec, userId));
         const old = sameDraftUser(rec, userId);
         rec = { ...rec, drafts: [...(rec.drafts || []).filter((d) => d.userId !== userId), { userId, channelId: msg.channelId, messageId: msg.id }] };
         putRecord(key, rec);
@@ -443,6 +473,31 @@ function createSettlements({
       }
     }
     return { rec, ok, failed };
+  }
+
+  // Szkic z automatu: najpierw do odbiorcy, a gdy go nie ma albo nie przyjmuje wiadomości, od razu do zarządu.
+  async function deliverAuto(key, rec) {
+    const first = firstReader();
+    if (first && !rec.forwarded) {
+      const res = await deliverDraft(key, rec, [first]);
+      if (res.ok.length) return res;
+      log.warn('Rozliczenia: odbiorca szkicu nie dostał wiadomości, wysyłam szkic od razu do zarządu.');
+      rec = { ...res.rec, forwarded: true };
+      putRecord(key, rec);
+    }
+    return deliverDraft(key, rec, cfg.userIds);
+  }
+
+  // „Przekaż do sprawdzenia”: świeże zestawienie trafia do zarządu, a odbiorca traci przycisk.
+  async function forward(interaction, key, rec) {
+    const done = { content: `Szkic za ${rec.report.label} przekazany zarządowi do sprawdzenia.`, components: [], allowedMentions: NO_MENTIONS };
+    if (!rec.forwarded) {
+      const fresh = await buildFor(rec.month);
+      const next = { ...rec, report: fresh.report, sig: fresh.sig, note: fresh.note, preparedAt: today(), forwarded: true };
+      const res = await deliverDraft(key, next, cfg.userIds, { exceptMessageId: interaction.message && interaction.message.id });
+      if (!res.ok.length) throw new UserError('Nikt z zarządu nie dostał szkicu (wyłączone wiadomości prywatne?). Spróbuj jeszcze raz za chwilę.');
+    }
+    await interaction.editReply(done);
   }
 
   async function sendProtocols(key, rec, onlyUserIds = null) {
@@ -487,6 +542,7 @@ function createSettlements({
     const prev = latest && latest.rec.state === 'draft' ? latest.rec : null;
     const rec = {
       month, round, state: 'draft', preparedAt: today(), report, sig, note, drafts: prev ? prev.drafts : [], delivery: {},
+      ...(prev && prev.forwarded ? { forwarded: true } : {}),
     };
     putRecord(key, rec);
     return { key, rec };
@@ -529,8 +585,8 @@ function createSettlements({
               log.log(`Rozliczenia za ${F.monthLabel(month)}: nic do rozliczenia, pomijam.`);
               return;
             }
-            const res = await deliverDraft(made.key, made.rec, cfg.userIds);
-            if (res.ok.length) log.log(`Rozliczenia za ${F.monthLabel(month)}: szkic wysłany do ${res.ok.length} ${plural(res.ok.length, 'osoby', 'osób', 'osób')} z zarządu.`);
+            const res = await deliverAuto(made.key, made.rec);
+            if (res.ok.length) log.log(`Rozliczenia za ${F.monthLabel(month)}: szkic wysłany do ${res.ok.length} ${plural(res.ok.length, 'osoby', 'osób', 'osób')}${res.rec.forwarded || !firstReader() ? ' z zarządu' : ' (odbiorca przekaże go zarządowi)'}.`);
             else { noteFailure(month); log.error(`Rozliczenia za ${F.monthLabel(month)}: nikt z zarządu nie dostał szkicu (wiadomości prywatne wyłączone?). Spróbuję ponownie za pół godziny albo użyj /rozliczenia szkic.`); }
           });
           attempts.delete(month);
@@ -542,7 +598,7 @@ function createSettlements({
       // Szkic, który nie dotarł do nikogo, ponawiamy.
       for (const [key, rec] of Object.entries(recordsOf())) {
         if (rec.state !== 'draft' || (rec.drafts || []).length || !retryOk(key)) continue;
-        const res = await deliverDraft(key, rec, cfg.userIds);
+        const res = await deliverAuto(key, rec);
         if (res.ok.length) attempts.delete(key); else noteFailure(key);
       }
     } catch (err) {
@@ -574,6 +630,18 @@ function createSettlements({
     setFin({ rates });
     await interaction.editReply({
       content: `Zapisano: <@${user.id}> jako „${B.esc(rates[user.id].name)}”, ${F.formatMoney(rate)} za tekst. To imię i nazwisko pojawi się w protokole (zmienisz je opcją „imie”). Stawkę widzi tylko zarząd.`,
+      allowedMentions: NO_MENTIONS,
+    });
+  }
+
+  async function cmdOdbiorca(interaction) {
+    const user = interaction.options.getUser('osoba');
+    if (user && user.bot) throw new UserError('Odbiorcą szkicu może być tylko osoba, nie bot.');
+    setFin({ first: user ? user.id : null });
+    await interaction.editReply({
+      content: user
+        ? `Szkic protokołów dostanie najpierw <@${user.id}> i przyciskiem przekaże go zarządowi do sprawdzenia. Uwaga: ta osoba zobaczy stawki i kwoty wszystkich.`
+        : 'Usunięto odbiorcę: szkic protokołów idzie od razu do zarządu.',
       allowedMentions: NO_MENTIONS,
     });
   }
@@ -666,6 +734,7 @@ function createSettlements({
     if (sub === 'stawki') return cmdStawki(interaction);
     if (sub === 'premia') return cmdPremia(interaction);
     if (sub === 'social') return cmdSocial(interaction);
+    if (sub === 'odbiorca') return cmdOdbiorca(interaction);
     if (sub === 'szkic') return cmdSzkic(interaction);
     if (sub === 'oddano') return cmdOddano(interaction);
     throw new UserError('Nie znam tej komendy. Odśwież Discorda (Ctrl+R) i spróbuj ponownie.');
@@ -688,8 +757,12 @@ function createSettlements({
   }
 
   async function onComponent(interaction) {
-    assertFinance(interaction.user.id);
     const [, , action, key = ''] = interaction.customId.split(':');
+    if (action === 'fwd' && enabled && interaction.user.id === firstReader()) {
+      await withLock(`fin:${key.split('#')[0]}`, async () => forward(interaction, key, draftOf(key)));
+      return;
+    }
+    assertFinance(interaction.user.id);
     await withLock(`fin:${key.split('#')[0]}`, async () => {
       if (action === 'retry') {
         const rec = recordsOf()[key];
@@ -763,7 +836,7 @@ function createSettlements({
   }
 
   return {
-    enabled, isFinance, command, onComponent, financeTick, noteStatusChange, syncStatuses, socialState, setSocial,
+    enabled, isFinance, deleteBlock, command, onComponent, financeTick, noteStatusChange, syncStatuses, socialState, setSocial,
   };
 }
 

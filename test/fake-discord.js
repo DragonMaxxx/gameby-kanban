@@ -434,6 +434,14 @@ class FakeDiscord {
       if (!this.muteThreadUpdates) this.dispatch('THREAD_UPDATE', th); // testy mogą wyciszyć zdarzenie, żeby sprawdzić ścieżkę bez niego
       return th;
     }
+    if (method === 'DELETE' && (m = /^\/channels\/(\d+)$/.exec(path))) {
+      const th = this.thread(m[1]);
+      if (!th) return { __error: { status: 404, code: 10003, message: 'Unknown Channel' } };
+      this.threads = this.threads.filter((x) => x !== th);
+      this.messages.delete(th.id);
+      this.dispatch('THREAD_DELETE', { id: th.id, guild_id: ID.guild, parent_id: th.parent_id, type: th.type });
+      return th;
+    }
     if (method === 'POST' && (m = /^\/channels\/(\d+)\/threads$/.exec(path))) {
       const forum = this.channels.find((c) => c.id === m[1] && c.type === 15);
       if (!forum) return undefined;

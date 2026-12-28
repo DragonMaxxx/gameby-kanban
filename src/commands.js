@@ -26,6 +26,10 @@ function buildCommands() {
       .addUserOption((o) => o.setName('osoba').setDescription('Nowa osoba odpowiedzialna'))
       .addBooleanOption((o) => o.setName('zwolnij').setDescription('Zdejmij osobę z zadania (wróci do puli „Bez osoby”)'))),
     guildOnly(new SlashCommandBuilder()
+      .setName('usun')
+      .setDescription('Usuń ten tekst z tablicy razem z całym postem (tylko kierownictwo i moderacja, nie da się cofnąć)')
+      .addBooleanOption((o) => o.setName('potwierdzam').setDescription('Wybierz True: post i cała dyskusja w nim znikną na zawsze').setRequired(true))),
+    guildOnly(new SlashCommandBuilder()
       .setName('panel')
       .setDescription('Dodaj kartę zadania z przyciskami do tego posta (zastępuje poprzednią)')),
     guildOnly(new SlashCommandBuilder()
@@ -55,6 +59,10 @@ function buildCommands() {
         .setName('social')
         .setDescription('Ustaw stałą kwotę premii za udostępnienie tekstu na social mediach (tik na karcie zadania)')
         .addStringOption((o) => o.setName('kwota').setDescription('Kwota premii, np. 20 albo 20,50; „brak” usuwa kwotę i wyłącza zatwierdzanie premii').setRequired(true).setMaxLength(20)))
+      .addSubcommand((c) => c
+        .setName('odbiorca')
+        .setDescription('Kto pierwszy dostaje szkic protokołów i przekazuje go zarządowi do sprawdzenia')
+        .addUserOption((o) => o.setName('osoba').setDescription('Ta osoba zobaczy stawki i kwoty; puste = szkic idzie od razu do zarządu')))
       .addSubcommand((c) => c
         .setName('oddano')
         .setDescription('Popraw datę przekazania tekstu (liczy się, gdy nie ma terminu; użyj w poście z zadaniem)')

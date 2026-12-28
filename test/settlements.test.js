@@ -963,3 +963,56 @@ test('termin oddania: tekst z terminem w październiku, przekazany 5 listopada, 
     assert.match(plain(nov.content), /Oliwia Nowak \(<@\d+>\): 1 tekst, razem 150,00 zł/);
   } finally { await t.close(); }
 });
+
+// ---------------------------------------------------------------- odbiorca szkicu i usuwanie tekstów
+const withButtons = (t, userId) => t.dm(userId).filter((m) => m.components && m.components.length);
+
+test('odbiorca: szkic idzie najpierw do niego, może go tylko przekazać, dopiero potem zarząd sprawdza i zatwierdza', async () => {
+  const t = await setup();
+  try {
+    await octoberBoard(t);
+    await t.rate(ID.oliwia, '65', 'Oliwia Nowak');
+    assert.match(textOf(await t.rozl(ID.szef, 'odbiorca', [opt('osoba', ID.autor, 6)])), /zobaczy stawki i kwoty/);
+    await draftForOctober(t);
+    assert.equal(t.dm(ID.szef).length, 0, 'zarząd czeka na przekazanie');
+    const [msg] = withButtons(t, ID.autor);
+    assert.deepEqual(flat(msg).map((c) => c.custom_id), ['kb:fin:fwd:2026-10']);
+    const press = (id) => t.fake.dmComponent(ID.autor, t.fake.dmChannelOf(ID.autor).id, id);
+    assert.match(textOf(await press('kb:fin:yes:2026-10')), /tylko dla zarządu/);
+    assert.equal(t.dm(ID.oliwia).length, 0);
+    await press('kb:fin:fwd:2026-10');
+    assert.ok(await waitFor(() => t.draftMsg()));
+    assert.ok(flat(t.draftMsg()).some((c) => c.custom_id === 'kb:fin:send:2026-10'));
+    assert.equal(withButtons(t, ID.autor).length, 0, 'odbiorca traci przycisk');
+    await t.press('kb:fin:yes:2026-10');
+    assert.ok(await waitFor(() => t.dm(ID.oliwia).length));
+    assert.equal(finOf(t).months['2026-10'].state, 'sent');
+  } finally { await t.close(); }
+});
+
+test('odbiorca: gdy nie przyjmuje wiadomości, szkic idzie od razu do zarządu; puste pole usuwa odbiorcę', async () => {
+  const t = await setup();
+  try {
+    await octoberBoard(t);
+    await t.rate(ID.oliwia, '65', 'Oliwia Nowak');
+    await t.rozl(ID.szef, 'odbiorca', [opt('osoba', ID.autor, 6)]);
+    t.fake.blockedDms.add(ID.autor);
+    await draftForOctober(t);
+    assert.ok(flat(t.draftMsg()).some((c) => c.custom_id === 'kb:fin:send:2026-10'));
+    assert.match(textOf(await t.rozl(ID.szef, 'odbiorca')), /od razu do zarządu/);
+    assert.equal(finOf(t).first, null);
+  } finally { await t.close(); }
+});
+
+test('usuwanie: oddany, nierozliczony tekst jest chroniony; po cofnięciu do pisania można go usunąć', async () => {
+  const t = await setup();
+  try {
+    const { a } = await octoberBoard(t);
+    const usun = () => t.fake.command(ID.szef, 'usun', [opt('potwierdzam', true, 5)], a.id);
+    assert.match(textOf(await usun()), /jeszcze nierozliczony/);
+    assert.ok(t.fake.thread(a.id));
+    await t.fake.component(ID.szef, a.id, 'kb:go:W pisaniu', { type: 2 });
+    await usun();
+    assert.ok(await waitFor(() => !t.fake.thread(a.id)));
+  } finally { await t.close(); }
+});

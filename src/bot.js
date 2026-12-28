@@ -189,13 +189,14 @@ function createBot({ client, config, store, now = () => new Date(), log = consol
   // p (termin publikacji), u (pilne), c (id wiadomości z kartą). Brak klucza a lub d oznacza "nie ustawiono": wtedy sięgamy
   // po domyślne wartości. Termin publikacji ustawia się tylko na karcie, komendą albo na stronie (z postów go nie czytamy).
   // Rozliczenia (tylko dla zarządu, nigdy na kartę ani stronę): h (data oddania do redakcji), s (miesiąc rozliczenia tekstu),
+  // o (chwila publikacji, ustala kolejność w „Opublikowane”),
   // b (lista premii: i, a w groszach, n, m miesiąc, s miesiąc rozliczenia, k: 'social' dla premii za social), x (zgłoszona premia za social,
   // czeka na zarząd). Kwot nie pokazujemy nigdzie poza zarządem, ale sam stan premii za social (brak, zgłoszona, zatwierdzona) widać na karcie i stronie.
   const metaOf = (id) => (store.get('tasks') || {})[id];
   function patchMeta(id, patch) {
     const all = { ...(store.get('tasks') || {}) };
     const next = { ...(all[id] || {}), ...patch };
-    for (const k of ['p', 'h', 's', 'x']) if (!next[k]) delete next[k]; // puste wartości nie zostawiają śladu w stanie (w odróżnieniu od d, gdzie brak klucza znaczy "nie ustawiono")
+    for (const k of ['p', 'h', 's', 'x', 'o']) if (!next[k]) delete next[k]; // puste wartości nie zostawiają śladu w stanie (w odróżnieniu od d, gdzie brak klucza znaczy "nie ustawiono")
     if (!next.b || !next.b.length) delete next.b;
     all[id] = next;
     store.set('tasks', all);
@@ -240,7 +241,11 @@ function createBot({ client, config, store, now = () => new Date(), log = consol
       if (needA && meta.assigneeId) assigneeId = meta.assigneeId;
       if (needD) due = meta.due;
     }
-    return { status, assigneeId, due, pubDue: m.p || null, urgent: Boolean(m.u), social: settlements.socialState(thread.id), ok };
+    // Teksty opublikowane, zanim bot zaczął zapisywać chwilę publikacji: najbliższa znana data (publikacja, oddanie, termin, założenie posta).
+    const doneAt = status === 'Opublikowane'
+      ? m.o || m.p || m.h || m.d || (thread.createdTimestamp ? B.todayIn(config.timeZone, new Date(thread.createdTimestamp)) : null)
+      : null;
+    return { status, assigneeId, due, doneAt, pubDue: m.p || null, urgent: Boolean(m.u), social: settlements.socialState(thread.id), ok };
   }
 
   async function fetchArchivedThreads(forum) {
@@ -282,7 +287,7 @@ function createBot({ client, config, store, now = () => new Date(), log = consol
       const batch = await Promise.all(all.slice(i, i + 5).map(async (t) => {
         const r = await resolveTask(t, st, day);
         return {
-          id: t.id, name: t.name, url: t.url, status: r.status, assigneeId: r.assigneeId, due: r.due, pubDue: r.pubDue, urgent: r.urgent, social: r.social, thread: t, ok: r.ok,
+          id: t.id, name: t.name, url: t.url, status: r.status, assigneeId: r.assigneeId, due: r.due, doneAt: r.doneAt, pubDue: r.pubDue, urgent: r.urgent, social: r.social, thread: t, ok: r.ok,
         };
       }));
       for (const t of batch) { if (!t.ok) partial = true; tasks.push(t); }
@@ -376,6 +381,27 @@ function createBot({ client, config, store, now = () => new Date(), log = consol
     }
   }
 
+  // Wiadomość dla redakcji: ktoś oddał tekst (przejście z pisania do „Do redakcji”), na kanale podsumowania dnia.
+  // Zmianę zrobioną przez bota widzimy dwa razy (akcja i zdarzenie Discorda), stąd przerwa na ten sam post.
+  const REVIEW_GAP_MS = 60 * 1000;
+  const reviewSent = new Map();
+  async function notifyReview(thread, before, after, assigneeId) {
+    if (!config.reviewNotify || after !== 'Do redakcji' || B.isWritingDone(before)) return;
+    const t = now().getTime();
+    if (reviewSent.has(thread.id) && t - reviewSent.get(thread.id) < REVIEW_GAP_MS) return;
+    reviewSent.set(thread.id, t);
+    try {
+      const channel = await findDigestChannel(await getGuild());
+      const pings = config.reviewPingIds;
+      await sendTo(channel, {
+        content: `${pings.length ? `${pings.map((id) => `<@${id}>`).join(' ')} ` : ''}📝 Tekst czeka na redakcję: [${B.esc(thread.name)}](${thread.url})${assigneeId ? `, oddaje <@${assigneeId}>` : ''}`,
+        allowedMentions: pings.length ? { users: pings } : NO_MENTIONS,
+      });
+    } catch (err) {
+      log.warn(`Nie udało się powiadomić redakcji o tekście ${thread.id}: ${err.detail || err.message}`);
+    }
+  }
+
   // ------------------------------------------------------------ wspólny początek akcji na poście
   async function onTask(interaction, fn, notFoundMsg = FORUM_ONLY_MSG) {
     const forum = await getForum();
@@ -409,6 +435,7 @@ function createBot({ client, config, store, now = () => new Date(), log = consol
     let cardError = null;
     try { await showCard(interaction, thread, task); } catch (err) { cardError = err; }
     if (pingUserId) await notifyAssignee(thread, pingUserId, interaction.user.id);
+    if (tags) notifyReview(thread, statusBefore, task.status, task.assigneeId); // bez czekania: błędy trafiają do logu
     if (cardError) throw cardError;
     return task;
   }
@@ -521,6 +548,27 @@ function createBot({ client, config, store, now = () => new Date(), log = consol
       const res = await doUrgent(interaction, ctx, want);
       if (!res.changed) await showCard(interaction, ctx.thread, res.task);
     });
+  }
+
+  // Usunięcie tekstu: kasuje post na forum razem z dyskusją i dane zadania. Tylko kierownictwo i moderacja.
+  // Tekst oddany, a jeszcze nierozliczony, zostaje: razem z nim zniknęłaby wypłata dla osoby.
+  async function doDelete(interaction, ctx, beforeDelete = async () => {}) {
+    const { st, thread, forum } = ctx;
+    if (!mayManage(interaction, forum)) throw new UserError('Teksty usuwa kierownictwo lub moderacja.', undefined, 403);
+    const blocked = settlements.deleteBlock(thread.id, await resolveTask(thread, st, today()));
+    if (blocked) throw new UserError(blocked, undefined, 409);
+    await beforeDelete();
+    await thread.delete(`Kanban: ${interaction.user.tag} usuwa tekst`);
+    log.log(`Usunięto tekst ${thread.id} (${interaction.user.tag}).`);
+    forgetMeta(thread.id);
+    metaCache.delete(thread.id);
+    touch();
+  }
+
+  async function cmdUsun(interaction) {
+    if (interaction.options.getBoolean('potwierdzam', true) !== true) throw new UserError('Nic nie usunięto. Żeby usunąć tekst, wybierz potwierdzam: True.');
+    // Odpowiedź przed usunięciem: potem nie ma już posta, w którym można ją pokazać.
+    await onTask(interaction, (ctx) => doDelete(interaction, ctx, () => interaction.editReply({ content: 'Usuwam ten tekst z tablicy…' })));
   }
 
   // Premia za social: przyciski karty niosą docelową akcję (kb:social:on, ok, off), a reguły dostępu są w module rozliczeń.
@@ -847,7 +895,11 @@ function createBot({ client, config, store, now = () => new Date(), log = consol
     try {
       const st = B.statusTags(forum.availableTags);
       if (st.missing.length || !old || !old.appliedTags) return;
-      settlements.noteStatusChange(thread.id, B.currentStatus(old.appliedTags, st), B.currentStatus(thread.appliedTags, st));
+      const before = B.currentStatus(old.appliedTags, st);
+      const after = B.currentStatus(thread.appliedTags, st);
+      settlements.noteStatusChange(thread.id, before, after);
+      const m = metaOf(thread.id) || {};
+      notifyReview(thread, before, after, 'a' in m ? m.a : (thread.ownerId !== client.user.id ? thread.ownerId : null));
     } catch (err) {
       log.error(`Zmiana posta ${thread.id}: ${err.message}`);
     }
@@ -948,6 +1000,7 @@ function createBot({ client, config, store, now = () => new Date(), log = consol
     tablica: cmdTablica,
     zadanie: cmdZadanie,
     edytuj: cmdEdytuj,
+    usun: cmdUsun,
     panel: cmdPanel,
     podsumowanie: cmdPodsumowanie,
     'ustaw-tablice': cmdUstawTablice,
@@ -1173,6 +1226,11 @@ function createBot({ client, config, store, now = () => new Date(), log = consol
     }),
     urgent: (actor, id, want) => webTaskOp(actor, id, (ctx, px) => doUrgent(px, ctx, Boolean(want))),
     social: (actor, id, action) => webTaskOp(actor, id, (ctx, px) => doSocial(px, ctx, action)),
+    async remove(actor, id) {
+      if (!SNOWFLAKE.test(String(id))) throw new UserError(NO_TASK_MSG, undefined, 404);
+      const px = { ...actor, channelId: String(id) };
+      await onTask(px, (ctx) => doDelete(px, ctx), NO_TASK_MSG);
+    },
     async create(actor, { title, userId, due, pubDue, description }) {
       const { thread } = await createTask(actor, {
         title, personId: userId || null, dueRaw: String(due ?? '').trim(), pubRaw: String(pubDue ?? '').trim(), description: String(description ?? '').trim().slice(0, 1500),

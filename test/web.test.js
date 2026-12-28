@@ -925,3 +925,22 @@ test('.env.example po uzupełnieniu tokenu i numeru serwera daje poprawną konfi
   assert.equal(full.web.publicUrl, 'https://tablica.gameby.pl');
   assert.equal(full.web.activity, true);
 });
+
+test('strona: /api/delete usuwa tekst tylko kierownictwu, a tablica od razu go nie pokazuje', async () => {
+  const t = await bootWeb();
+  try {
+    const autor = await t.login(ID.autor);
+    const szef = await t.login(ID.szef);
+    const { id } = taskIn(await t.call(szef, 'GET', '/api/board'), 'Recenzja A');
+    assert.equal((await t.call(null, 'POST', '/api/delete', { id })).status, 401);
+    assert.equal((await t.call(autor, 'POST', '/api/delete', { id })).status, 403);
+    assert.equal((await t.call(szef, 'POST', '/api/delete', { id: 'x' })).status, 400);
+    assert.ok(t.fake.thread(id));
+    const ok = await t.call(szef, 'POST', '/api/delete', { id });
+    assert.equal(ok.status, 200, ok.text);
+    assert.equal(ok.json.deleted, id);
+    assert.equal(t.fake.thread(id), undefined);
+    assert.equal(taskIn(await t.call(szef, 'GET', '/api/board'), 'Recenzja A'), undefined);
+    assert.equal((await t.call(szef, 'POST', '/api/delete', { id })).status, 404);
+  } finally { await t.close(); }
+});

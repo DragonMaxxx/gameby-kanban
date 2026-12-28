@@ -132,6 +132,20 @@ export function createDialogs({ store, actions, openLink }) {
       h('label', { class: 'switch', for: 'social-input' }, socialBox, 'Tekst udostępniono na social mediach'),
       socialStatus, socialOk);
 
+    // Usuwanie w dwóch krokach w samym oknie (systemowe confirm() nie działa w Activity).
+    let deleted = false;
+    const askDelete = (on) => { delBtn.hidden = on; delConfirm.hidden = !on; (on ? delNo : delBtn).focus(); };
+    const delBtn = h('button', { type: 'button', class: 'btn', id: 'delete-btn', text: 'Usuń tekst', onClick: () => askDelete(true) });
+    const delYes = h('button', { type: 'button', class: 'btn danger', id: 'delete-yes', text: 'Tak, usuń na zawsze', onClick: () => run(async () => {
+      deleted = true;
+      try { await actions.remove(store.task(taskId)); } catch (err) { deleted = false; throw err; }
+    }) });
+    const delNo = h('button', { type: 'button', class: 'btn', text: 'Anuluj', onClick: () => askDelete(false) });
+    const delConfirm = h('div', { hidden: true },
+      h('p', { class: 'hint', text: 'Zniknie karta oraz cały post na Discordzie razem z dyskusją. Tego nie da się cofnąć.' }),
+      h('div', { class: 'row' }, delYes, delNo));
+    const delField = h('div', { class: 'field', id: 'delete-field' }, h('span', { class: 'label', text: 'Usuwanie' }), h('div', { class: 'row' }, delBtn), delConfirm);
+
     const content = [
       h('div', { class: 'sheet-head' }, title, closeBtn),
       h('div', { class: 'row' }, link),
@@ -143,6 +157,7 @@ export function createDialogs({ store, actions, openLink }) {
         h('p', { class: 'hint', text: 'Np. premiera lub embargo. Po oddaniu tekstu liczy się już tylko ten termin.' })),
       h('div', { class: 'field' }, h('span', { class: 'label', text: 'Priorytet' }), h('label', { class: 'switch', for: 'urgent-input' }, urgent, 'Pilne')),
       socialField,
+      delField,
     ];
     const m = modal({ labelId: 'sheet-title', content, onClose: closeAll });
 
@@ -168,7 +183,7 @@ export function createDialogs({ store, actions, openLink }) {
 
     function sync() {
       const t = store.task(taskId);
-      if (!t) { closeAll(); toast('To zadanie zostało usunięte, zarchiwizowane albo przeniesione poza tablicę.'); return; }
+      if (!t) { closeAll(); toast(deleted ? 'Usunięto tekst.' : 'To zadanie zostało usunięte, zarchiwizowane albo przeniesione poza tablicę.'); return; }
       const state = store.state;
       title.textContent = t.name;
       const url = safeDiscordUrl(t.url);
@@ -179,6 +194,7 @@ export function createDialogs({ store, actions, openLink }) {
         b.disabled = t.status !== status && !store.canMove(t, status);
       }
       statusHint.hidden = Boolean(state.me && state.me.canManage);
+      delField.hidden = !(state.me && state.me.canManage);
       clear(whoLine);
       append(whoLine, [
         t.assigneeId ? avatarEl(state.people.get(t.assigneeId), t.assigneeId, true) : null,

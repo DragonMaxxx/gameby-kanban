@@ -382,6 +382,12 @@ function createWebServer({
     const body = await readJson(req);
     let task;
     switch (pathname) {
+      case '/api/delete': {
+        const id = snowflake(body.id, 'zadanie');
+        await bot.web.remove(actor, id);
+        sendJson(res, 200, { deleted: id, rev: bot.web.revision() });
+        return;
+      }
       case '/api/move': {
         const status = str(body.status, 40, { required: true, name: 'status' });
         task = await bot.web.move(actor, snowflake(body.id, 'zadanie'), status);

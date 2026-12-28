@@ -739,3 +739,31 @@ test('telefon: stuknięcie karty otwiera okno, a przyciski statusów działają 
     await page.waitForSelector(cardSel('Pomysł C', 'W pisaniu'));
   } finally { await ctx.close(); }
 }));
+
+test('okno zadania: „Usuń tekst” widzi tylko kierownictwo, pyta o potwierdzenie i usuwa post', { skip: SKIP }, () => withSite({}, async (t) => {
+  const plain = await openAs(t, browser, ID.autor);
+  try {
+    await ready(plain.page);
+    await plain.page.locator(cardSel('Recenzja A')).click();
+    await plain.page.waitForSelector('.sheet');
+    assert.equal(await plain.page.locator('#delete-field').isVisible(), false);
+  } finally { await plain.ctx.close(); }
+  const { ctx, page, problems, session } = await openAs(t, browser, ID.szef);
+  try {
+    await ready(page);
+    const { id } = taskIn(await boardOf(t, session), 'Recenzja A');
+    await page.locator(cardSel('Recenzja A')).click();
+    await page.locator('#delete-btn').click();
+    assert.ok(t.fake.thread(id), 'pierwsze kliknięcie tylko pyta');
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    await page.locator('#delete-field .btn', { hasText: 'Anuluj' }).click();
+    assert.equal(await page.locator('#delete-yes').isVisible(), false);
+    await page.locator('#delete-btn').click();
+    await page.locator('#delete-yes').click();
+    await page.waitForSelector('.sheet', { state: 'detached' });
+    await page.waitForSelector('.toast:has-text("Usunięto tekst.")');
+    assert.equal(await page.locator(cardSel('Recenzja A')).count(), 0);
+    assert.equal(t.fake.thread(id), undefined);
+    assert.deepEqual(problems, []);
+  } finally { await ctx.close(); }
+}));

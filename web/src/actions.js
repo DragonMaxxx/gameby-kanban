@@ -54,6 +54,10 @@ export function createActions({ store, markMoved, onSettled }) {
     urgent: (task, urgent) => mutate(() => post('/api/urgent', { id: task.id, urgent: Boolean(urgent) })),
     // action: 'on' (zgłoś; zarząd zatwierdza od razu), 'ok' (zatwierdź, tylko zarząd), 'off' (cofnij zgłoszenie albo usuń premię); reguły sprawdza bot
     social: (task, action) => mutate(() => post('/api/social', { id: task.id, action })),
+    remove: (task) => mutate(async () => {
+      await api('POST', '/api/delete', { id: task.id });
+      store.removeTask(task.id);
+    }),
     create: (fields) => mutate(async () => {
       const task = await post('/api/task', fields);
       markMoved(task.id);

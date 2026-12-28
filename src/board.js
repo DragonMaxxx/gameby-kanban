@@ -227,8 +227,14 @@ function compareTasks(a, b) {
   return compareIds(a.id, b.id);
 }
 
-// Opublikowane: najnowszy post na górze (termin i priorytet już się nie liczą).
-const newestFirst = (a, b) => compareIds(b.id, a.id);
+// Opublikowane: ostatnio opublikowany tekst na górze (termin i priorytet już się nie liczą). Przy równych datach nowszy post.
+// doneAt: data publikacji (RRRR-MM-DD, opcjonalnie z godziną) albo jej najlepsze przybliżenie, patrz resolveTask w bot.js.
+function newestFirst(a, b) {
+  const da = a.doneAt || '';
+  const db = b.doneAt || '';
+  if (da !== db) return da < db ? 1 : -1;
+  return compareIds(b.id, a.id);
+}
 
 function linesWithin(list, today, { limit = Infinity, showStatus = false, maxChars = MAX_FIELD_CHARS } = {}) {
   const lines = [];

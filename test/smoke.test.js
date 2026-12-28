@@ -3,10 +3,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { boot, ID } = require('./helpers');
 
-test('start: bot loguje się, rejestruje 7 komend, sprawdza tagi', async () => {
+test('start: bot loguje się, rejestruje 8 komend, sprawdza tagi', async () => {
   const t = await boot();
   try {
-    assert.deepEqual(t.fake.commands.map((c) => c.name).sort(), ['edytuj', 'panel', 'podsumowanie', 'rozliczenia', 'tablica', 'ustaw-tablice', 'zadanie']);
+    assert.deepEqual(t.fake.commands.map((c) => c.name).sort(), ['edytuj', 'panel', 'podsumowanie', 'rozliczenia', 'tablica', 'ustaw-tablice', 'usun', 'zadanie']);
     assert.ok(t.logs.log.some((l) => /tagi statusu są na miejscu/.test(l)), t.logs.log.join('\n'));
     assert.ok(t.logs.log.some((l) => /Żywa tablica nie jest ustawiona/.test(l)), 'podpowiedź o /ustaw-tablice');
     assert.deepEqual(t.logs.warn, []);
@@ -34,6 +34,7 @@ test('rejestracja: /rozliczenia ma podkomendy i opcje, których używają przyci
       stawki: [],
       premia: ['kwota:3!', 'opis:3'],
       social: ['kwota:3!'],
+      odbiorca: ['osoba:6'],
       oddano: ['data:3!'],
       szkic: ['miesiac:3'],
     });

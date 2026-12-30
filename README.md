@@ -120,6 +120,9 @@ Opcjonalnie `PROTOCOL_ISSUER` (nazwa zleceniodawcy na protokole, domyślnie `Gam
 5. **Zły miesiąc tekstu:** popraw termin oddania (`/edytuj termin:28.10` w poście). Dla zadań bez terminu: `/rozliczenia oddano data:28.10` (dzień przekazania). Bot odpowie, za który miesiąc tekst się rozliczy, i podpowie, czy trzeba odświeżyć szkic albo zrobić protokół uzupełniający.
 6. **Uzupełnienie:** teksty, które zostały poza protokołem (np. osobie brakowało stawki), rozliczysz później: `/rozliczenia szkic miesiac:2026-10` po wysłaniu tworzy protokół uzupełniający tylko z tego, co zostało. „Pomiń ten miesiąc” zamyka szkic bez rozliczania.
 
+**Osoba od premii za social (opcjonalnie).** `/rozliczenia osoba-social osoba:@ktoś`: ta osoba, tak jak zarząd, ustawia stałą kwotę (`/rozliczenia social`) oraz zatwierdza i usuwa premie za social na karcie i na stronie.
+Nie dostaje przez to dostępu do stawek, `/rozliczenia premia` ani zatwierdzania protokołów. Komenda bez osoby odbiera to prawo.
+
 **Odbiorca szkicu (opcjonalnie).** `/rozliczenia odbiorca osoba:@ktoś`: automatyczny szkic dostaje najpierw ta osoba i przyciskiem **Przekaż do sprawdzenia** wysyła go zarządowi. Zatwierdza dalej tylko zarząd.
 Odbiorca widzi stawki i kwoty wszystkich. Gdy nie przyjmuje wiadomości prywatnych, szkic idzie od razu do zarządu. Komenda bez osoby wyłącza ten krok.
 

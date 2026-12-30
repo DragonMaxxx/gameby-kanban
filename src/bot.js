@@ -1202,7 +1202,7 @@ function createBot({ client, config, store, now = () => new Date(), log = consol
     revision: () => boardRev,
     async me(actor) {
       const forum = await getForum();
-      return { id: actor.user.id, name: actor.member.displayName, canManage: mayManage(actor, forum), finance: settlements.isFinance(actor.user.id) };
+      return { id: actor.user.id, name: actor.member.displayName, canManage: mayManage(actor, forum), finance: settlements.canSocial(actor.user.id) };
     },
     board: () => boardSnapshot(),
     people: async (actor) => listPeople(actor, await boardSnapshot()),

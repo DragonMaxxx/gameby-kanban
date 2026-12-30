@@ -742,6 +742,34 @@ test('premia za social: komenda ustawia stałą kwotę (tylko zarząd), lista st
   } finally { await t.close(); }
 });
 
+test('premia za social: wyznaczona osoba ustawia kwotę, zatwierdza i usuwa premie, ale nie ma dostępu do reszty rozliczeń', async () => {
+  const t = await setup();
+  try {
+    const th = t.fake.addThread({ name: 'Recenzja social', owner: ID.oliwia, status: 'W pisaniu' });
+    await makeCard(t, th);
+    assert.match(textOf(await t.rozl(ID.autor, 'osoba-social', [opt('osoba', ID.autor, 6)])), /tylko dla zarządu/, 'nikt nie nada tego prawa sam sobie');
+    assert.match(textOf(await t.rozl(ID.szef, 'osoba-social', [opt('osoba', ID.autor, 6)])), /zajmuje się teraz także/);
+    assert.match(textOf(await t.rozl(ID.autor, 'social', [opt('kwota', '20')])), /Premia za social: 20,00 zł/);
+    assert.equal(finOf(t).social, 2000);
+
+    await tap(t, ID.oliwia, th, 'kb:social:on');
+    assert.equal((await t.bot.web.me(await t.bot.web.actor(ID.autor))).finance, true, 'strona pokazuje zatwierdzanie');
+    await tap(t, ID.autor, th, 'kb:social:ok');
+    assert.equal(socialState(t, th), 'ok');
+    await tap(t, ID.autor, th, 'kb:social:off');
+    assert.equal(socialState(t, th), 'none');
+
+    for (const [sub, opts] of [['stawki', []], ['szkic', []], ['odbiorca', []], ['osoba-social', []], ['stawka', [opt('osoba', ID.autor, 6), opt('kwota', '900')]]]) {
+      assert.match(textOf(await t.rozl(ID.autor, sub, opts)), /tylko dla zarządu/, sub);
+    }
+    assert.match(textOf(await t.rozl(ID.autor, 'premia', [opt('kwota', '50')], th.id)), /tylko dla zarządu/);
+
+    await t.rozl(ID.szef, 'osoba-social', []);
+    assert.match(textOf(await t.rozl(ID.autor, 'social', [opt('kwota', '30')])), /tylko dla zarządu/);
+    assert.match(denied(await tap(t, ID.autor, th, 'kb:social:ok')), /zatwierdza tylko zarząd/);
+  } finally { await t.close(); }
+});
+
 test('premia za social: bez rozliczeń karta wygląda jak dawniej, a przycisk nic nie robi', async () => {
   const t = await setup({ env: { FINANCE_USER_IDS: '' } });
   try {

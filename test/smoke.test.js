@@ -34,6 +34,7 @@ test('rejestracja: /rozliczenia ma podkomendy i opcje, których używają przyci
       stawki: [],
       premia: ['kwota:3!', 'opis:3'],
       social: ['kwota:3!'],
+      'osoba-social': ['osoba:6'],
       odbiorca: ['osoba:6'],
       oddano: ['data:3!'],
       szkic: ['miesiac:3'],

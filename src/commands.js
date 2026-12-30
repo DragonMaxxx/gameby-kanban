@@ -60,6 +60,10 @@ function buildCommands() {
         .setDescription('Ustaw stałą kwotę premii za udostępnienie tekstu na social mediach (tik na karcie zadania)')
         .addStringOption((o) => o.setName('kwota').setDescription('Kwota premii, np. 20 albo 20,50; „brak” usuwa kwotę i wyłącza zatwierdzanie premii').setRequired(true).setMaxLength(20)))
       .addSubcommand((c) => c
+        .setName('osoba-social')
+        .setDescription('Kto oprócz zarządu ustawia kwotę premii za social i zatwierdza te premie')
+        .addUserOption((o) => o.setName('osoba').setDescription('Osoba od premii za social; puste = tylko zarząd')))
+      .addSubcommand((c) => c
         .setName('odbiorca')
         .setDescription('Kto pierwszy dostaje szkic protokołów i przekazuje go zarządowi do sprawdzenia')
         .addUserOption((o) => o.setName('osoba').setDescription('Ta osoba zobaczy stawki i kwoty; puste = szkic idzie od razu do zarządu')))

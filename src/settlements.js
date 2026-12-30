@@ -40,12 +40,14 @@ function createSettlements({
   const cfg = config.finance;
   const enabled = cfg.userIds.length > 0;
   const isFinance = (userId) => cfg.userIds.includes(String(userId));
+  // Osoba od premii za social (fin.socialBy, wyznacza ją zarząd): ustawia stałą kwotę, zatwierdza i usuwa te premie. Nic poza tym.
+  const canSocial = (userId) => enabled && (isFinance(userId) || getFin().socialBy === String(userId));
   let busy = false;
   let seq = 0;
   const attempts = new Map(); // klucz protokołu -> {n, at}: tylko w pamięci, po restarcie liczymy od nowa
 
   // ------------------------------------------------------------ stan: top-level `fin`
-  // { start: 'RRRR-MM', rates: {userId: {name, rate}}, social: grosze (stała premia za social), months: {klucz: rekord} }, klucz = miesiąc albo „miesiąc#2” dla uzupełnienia.
+  // { start: 'RRRR-MM', rates: {userId: {name, rate}}, social: grosze (stała premia za social), socialBy: userId (osoba od premii za social), months: {klucz: rekord} }, klucz = miesiąc albo „miesiąc#2” dla uzupełnienia.
   // rekord: {month, round, state: draft|sent|skipped, preparedAt, report, sig, note, drafts: [{userId, channelId, messageId}],
   //          sentAt, sentBy, delivery: {userId: {ok, at, code?}}}
   const getFin = () => store.get('fin') || {};
@@ -194,7 +196,7 @@ function createSettlements({
     assertEnabled();
     if (!['on', 'ok', 'off'].includes(action)) throw new UserError('Nie znam tej akcji.');
     const state = socialState(threadId);
-    const fin = isFinance(userId);
+    const fin = canSocial(userId);
     const owner = Boolean(assigneeId) && String(userId) === String(assigneeId);
     if (state === 'settled') {
       if (action === 'off') throw new UserError('Ta premia jest już rozliczona w zatwierdzonym protokole i nie można jej cofnąć.');
@@ -207,13 +209,13 @@ function createSettlements({
         patchMeta(threadId, { x: false });
         return { changed: true, state: 'none' };
       }
-      if (!fin) throw new UserError('Zatwierdzoną premię za social usuwa tylko zarząd.', undefined, 403);
+      if (!fin) throw new UserError('Zatwierdzoną premię za social usuwa tylko zarząd albo wyznaczona przez niego osoba.', undefined, 403);
       const m = metaOf(threadId) || {};
       patchMeta(threadId, { b: (m.b || []).filter((b) => !isSocial(b) || b.s) });
       return { changed: true, state: 'none' };
     }
     if (state === 'ok') return { changed: false, state };
-    if (action === 'ok' && !fin) throw new UserError('Premię za social zatwierdza tylko zarząd.', undefined, 403);
+    if (action === 'ok' && !fin) throw new UserError('Premię za social zatwierdza tylko zarząd albo wyznaczona przez niego osoba.', undefined, 403);
     if (!assigneeId) throw new UserError('Najpierw przydziel osobę do tego zadania.');
     if (!fin) {
       if (!owner) throw new UserError('Premię za social zgłasza osoba przypisana do zadania (albo zarząd).', undefined, 403);
@@ -646,6 +648,18 @@ function createSettlements({
     });
   }
 
+  async function cmdOsobaSocial(interaction) {
+    const user = interaction.options.getUser('osoba');
+    if (user && user.bot) throw new UserError('Premiami za social może zajmować się tylko osoba, nie bot.');
+    setFin({ socialBy: user ? user.id : null });
+    await interaction.editReply({
+      content: user
+        ? `Premiami za social zajmuje się teraz także <@${user.id}>: ustawia kwotę (/rozliczenia social), zatwierdza i usuwa te premie na karcie i na stronie. Nie daje to dostępu do stawek, innych premii ani zatwierdzania protokołów.`
+        : 'Premiami za social zajmuje się znowu tylko zarząd.',
+      allowedMentions: NO_MENTIONS,
+    });
+  }
+
   async function cmdStawki(interaction) {
     const entries = Object.entries(ratesOf()).sort((a, b) => a[1].name.localeCompare(b[1].name, 'pl'));
     const social = socialAmount() ? `Premia za social: ${F.formatMoney(socialAmount())} (stała).` : 'Premia za social: nie ustawiono (/rozliczenia social).';
@@ -669,7 +683,7 @@ function createSettlements({
     if (!amount) throw new UserError('Nie rozumiem kwoty. Wpisz np. 20 albo 20,50 (albo „brak”, żeby ją usunąć).');
     setFin({ social: amount });
     await interaction.editReply({
-      content: `Premia za social: ${F.formatMoney(amount)} (jedna stała kwota dla wszystkich). Dotyczy premii zatwierdzanych od teraz, już zatwierdzone zostają z dawną kwotą. Kwotę widzi tylko zarząd.`,
+      content: `Premia za social: ${F.formatMoney(amount)} (jedna stała kwota dla wszystkich). Dotyczy premii zatwierdzanych od teraz, już zatwierdzone zostają z dawną kwotą. Kwoty nie widać na karcie ani na tablicy.`,
     });
   }
 
@@ -728,12 +742,13 @@ function createSettlements({
   }
 
   async function command(interaction) {
-    assertFinance(interaction.user.id);
     const sub = interaction.options.getSubcommand();
+    if (sub === 'social' && canSocial(interaction.user.id)) return cmdSocial(interaction);
+    assertFinance(interaction.user.id);
     if (sub === 'stawka') return cmdStawka(interaction);
     if (sub === 'stawki') return cmdStawki(interaction);
     if (sub === 'premia') return cmdPremia(interaction);
-    if (sub === 'social') return cmdSocial(interaction);
+    if (sub === 'osoba-social') return cmdOsobaSocial(interaction);
     if (sub === 'odbiorca') return cmdOdbiorca(interaction);
     if (sub === 'szkic') return cmdSzkic(interaction);
     if (sub === 'oddano') return cmdOddano(interaction);
@@ -836,7 +851,7 @@ function createSettlements({
   }
 
   return {
-    enabled, isFinance, deleteBlock, command, onComponent, financeTick, noteStatusChange, syncStatuses, socialState, setSocial,
+    enabled, canSocial, deleteBlock, command, onComponent, financeTick, noteStatusChange, syncStatuses, socialState, setSocial,
   };
 }
 

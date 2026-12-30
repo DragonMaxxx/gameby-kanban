@@ -94,16 +94,16 @@ function isoValid(y, m, d) {
 }
 const pad = (n) => String(n).padStart(2, '0');
 
-// Przyjmuje 2026-11-05, 05.11.2026 oraz 05.11 (bez roku). Zwraca ISO albo null.
+// Przyjmuje 2026-11-05, 05.11.2026 oraz 05.11 (bez roku), także z ukośnikami; dzień jest zawsze przed miesiącem. Zwraca ISO albo null.
 // Bez roku: domyślnie najbliższa taka data od dziś w przyszłości (komenda /zadanie).
 // Z opcją nearest: rok dający datę najbliższą dzisiejszej, także z przeszłości (ręcznie wpisane terminy w postach).
 function normalizeDate(input, todayIso, { nearest = false } = {}) {
   const s = String(input ?? '').trim();
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
   if (m) return isoValid(+m[1], +m[2], +m[3]) ? `${m[1]}-${pad(+m[2])}-${pad(+m[3])}` : null;
-  m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s);
+  m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(s);
   if (m) return isoValid(+m[3], +m[2], +m[1]) ? `${m[3]}-${pad(+m[2])}-${pad(+m[1])}` : null;
-  m = /^(\d{1,2})\.(\d{1,2})\.?$/.exec(s);
+  m = /^(\d{1,2})[./](\d{1,2})\.?$/.exec(s);
   if (m && todayIso) {
     const year = +todayIso.slice(0, 4);
     const at = (y) => (isoValid(y, +m[2], +m[1]) ? `${y}-${pad(+m[2])}-${pad(+m[1])}` : null);
@@ -203,6 +203,7 @@ function taskLine(task, today, { showStatus = false } = {}) {
   if (handedIn) {
     parts.push('tekst oddany');
     if (task.pubDue) parts.push(`publikacja ${short(task.pubDue)}, ${whenLabel(task.pubDue, today)}`);
+    if (task.due) parts.push(`oddanie ${short(task.due)}`); // kolumna jest ułożona według tej daty
   } else if (active) {
     parts.push(active.kind === 'oddanie' ? `${short(active.date)}, ${whenLabel(active.date, today)}` : `publikacja ${short(active.date)}, ${whenLabel(active.date, today)}`);
     // Drugi termin tylko do wiadomości, bez odliczania.
@@ -216,11 +217,12 @@ function compareIds(a, b) {
   return a.length === b.length ? (a < b ? -1 : a > b ? 1 : 0) : a.length - b.length;
 }
 
-// Pilne najpierw, potem najbliższy termin, potem kolejność zakładania.
+// Pilne najpierw, potem termin oddania tekstu (gdy go nie ma: publikacji), potem kolejność zakładania. Kolejność nie zależy od tego,
+// który termin się w danej chwili liczy (activeDue): to osobna sprawa kropki i odliczania.
 function compareTasks(a, b) {
   if (Boolean(a.urgent) !== Boolean(b.urgent)) return a.urgent ? -1 : 1;
-  const da = (activeDue(a) || {}).date;
-  const db = (activeDue(b) || {}).date;
+  const da = a.due || a.pubDue || null;
+  const db = b.due || b.pubDue || null;
   if (da && db && da !== db) return da < db ? -1 : 1;
   if (da && !db) return -1;
   if (!da && db) return 1;
@@ -356,8 +358,10 @@ function digestSections(tasks, today, soonDays = 3) {
   const open = tasks.filter((t) => t.status !== 'Opublikowane');
   const dated = open.filter((t) => activeDue(t));
   const left = (t) => daysBetween(today, activeDue(t).date);
-  const overdue = dated.filter((t) => left(t) < 0).sort(compareTasks);
-  const soon = dated.filter((t) => left(t) >= 0 && left(t) <= soonDays).sort(compareTasks);
+  // Podsumowanie dnia odlicza dni, więc tu kolejność idzie według terminu, który się liczy (inaczej niż w kolumnach).
+  const byActive = (a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)) || left(a) - left(b) || compareTasks(a, b);
+  const overdue = dated.filter((t) => left(t) < 0).sort(byActive);
+  const soon = dated.filter((t) => left(t) >= 0 && left(t) <= soonDays).sort(byActive);
   // Zadanie pokazane w „Po terminie” albo „Termin w ciągu…” nie powtarza się w sekcjach redakcji i publikacji.
   const shown = new Set([...overdue, ...soon]);
   const review = tasks.filter((t) => t.status === 'Do redakcji' && !shown.has(t)).sort(compareTasks);

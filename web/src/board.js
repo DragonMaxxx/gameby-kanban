@@ -71,15 +71,15 @@ export function createBoard({ store, onOpen }) {
     if (!state.statuses.length) return;
     ensureColumns(state.statuses);
     const focusedId = document.activeElement && document.activeElement.closest ? (document.activeElement.closest('.card') || {}).dataset?.id : null;
-    const filterActive = state.filter !== 'all';
+    const filterActive = store.filterActive();
 
     for (const status of state.statuses) {
       const col = columns.get(status);
       const all = state.tasks.filter((t) => t.status === status);
-      const shown = all.filter((t) => store.visible(t));
+      const shown = store.sorted(all.filter((t) => store.visible(t)), status);
       const sig = JSON.stringify([
         shown.map((t) => [t.id, t.name, t.assigneeId, t.due, t.pubDue, t.urgent, t.social, t.assigneeId ? [personName(state, t.assigneeId), Boolean((state.people.get(t.assigneeId) || {}).avatar)] : 0]),
-        state.me && state.me.id, state.today, state.filter, status === 'Opublikowane' ? state.publishedTotal : 0,
+        state.me && state.me.id, state.today, filterActive, status === 'Opublikowane' ? state.publishedTotal : 0,
       ]);
       col.count.textContent = String(shown.length);
       col.lock.hidden = !(state.me && !state.me.canManage && state.restricted.has(status));

@@ -46,10 +46,10 @@ Jeśli ma tylko termin publikacji (bez terminu oddania), liczy się on od począ
 
 Konsekwencje w poszczególnych miejscach:
 
-- na tablicy kropka i odliczanie dotyczą terminu, który się liczy, np. `🟠 … · 25.10, jutro · publikacja 28.10` albo `🟢 … · tekst oddany · publikacja 28.10, za 4 dni`,
+- na tablicy kropka i odliczanie dotyczą terminu, który się liczy, np. `🟠 … · 25.10, jutro · publikacja 28.10` albo `🟢 … · tekst oddany · publikacja 28.10, za 4 dni · oddanie 25.10`,
 - na karcie w poście są dwa pola: **Oddanie tekstu** (po oddaniu z dopiskiem „tekst oddany”, zapisana data zostaje) i **Publikacja**,
 - na stronie karta ma plakietkę terminu, który się liczy (po oddaniu: „publikacja 28 paź”, na czerwono po terminie), a drugi termin jako szarą notatkę; opublikowane nie mają plakietek,
-- liczniki „po terminie” i „termin w ciągu 3 dni” w nagłówku, filtr **Po terminie**, sortowanie kolumn i podsumowanie dnia używają tego samego terminu. Zadanie po oddaniu, z premierą za kilka dni, trafi więc do „Termin w ciągu 3 dni”, a po premierze do „Po terminie”,
+- liczniki „po terminie” i „termin w ciągu 3 dni” w nagłówku, filtr **Po terminie** i podsumowanie dnia używają tego samego terminu. Zadanie po oddaniu, z premierą za kilka dni, trafi więc do „Termin w ciągu 3 dni”, a po premierze do „Po terminie”,
 - ping w podsumowaniu dnia dostaje tylko autor, który **jeszcze pisze**. Termin publikacji po oddaniu tekstu pilnuje redakcja, więc autor nie jest już wołany.
 
 Jeśli redakcja odeśle tekst do poprawek (status wraca do W pisaniu albo wcześniejszy), znowu liczy się wcześniejszy z dwóch terminów, więc zadanie może stać się „po terminie” od nowa.
@@ -143,6 +143,9 @@ Sekcje: Po terminie, Termin w ciągu 3 dni, Czeka na redakcję, Gotowe do publik
 Gdy nic nie czeka, nic nie wysyła. Podsumowanie zawiera tytuły z prywatnego forum, więc bot odmawia wysyłki na kanał widoczny dla wszystkich.
 
 ## Powiadomienie o oddaniu tekstu i kolejność opublikowanych
+
+Kolumny są ułożone według **terminu oddania tekstu** (pilne na górze; gdy nie ma terminu oddania, liczy się publikacja). Daty na stronie wpisuje się jako DD.MM.RRRR, bez względu na język przeglądarki.
+Na stronie każdy może ułożyć karty po swojemu (termin oddania, termin publikacji, osoba, tytuł; wybór zostaje w tej przeglądarce), pokazać zadania jednej osoby i szukać po tytule.
 
 Gdy tekst przechodzi z pisania do „Do redakcji”, bot pisze o tym na kanale podsumowania dnia. `REVIEW_PING_IDS` (numery osób po przecinku) dodaje oznaczenie, `REVIEW_NOTIFY=0` wyłącza wiadomość.
 Kolumna „Opublikowane” jest ułożona od ostatnio opublikowanych. Dla tekstów opublikowanych przed tą wersją bot bierze najbliższą znaną datę (termin publikacji, oddanie, termin oddania, założenie posta).
@@ -404,7 +407,7 @@ Jeśli na serwerze są dwa kanały o tej samej nazwie, bot wybiera ten niewidocz
 
 - **Przeciąganie kart jest tylko na stronie** (przeglądarka albo Activity), nie w samych wiadomościach Discorda; te Discord przeciągać nie pozwala. Strona wymaga publicznego adresu HTTPS
   i działającego komputera. Activity bez weryfikacji działa tylko na serwerach poniżej 25 członków, dla zespołu aplikacji i testerów.
-- Na stronie nie ma ręcznego ustawiania kolejności w kolumnie: karty są układane automatycznie (pilne na górze, potem według terminu). Samego przeciągania nie obsłużysz klawiaturą;
+- Na stronie nie ma ręcznego ustawiania kolejności w kolumnie: karty są układane automatycznie (pilne na górze, potem według terminu oddania). Samego przeciągania nie obsłużysz klawiaturą;
   zmianę statusu zrobisz wtedy przyciskami w oknie karty.
 - Lista osób do przydziału na stronie zawiera osoby, które bot już zna (ktoś z nich kliknął przycisk, zalogował się na stronie albo ma zadanie). Pełną listę daje `MEMBERS_INTENT=1`.
 - Tablica odświeża się ze zwłoką około 2 sekund i nie jest wyświetlana „na żywo” w sensie push: zmiany zbierane w tym czasie trafiają do jednej aktualizacji.

@@ -60,6 +60,9 @@ test('normalizeDate: formaty, poprawność kalendarzowa, rok przestępny, najbli
   assert.equal(B.normalizeDate('2026-11-05'), '2026-11-05');
   assert.equal(B.normalizeDate('5.11.2026'), '2026-11-05');
   assert.equal(B.normalizeDate('05.11.2026'), '2026-11-05');
+  assert.equal(B.normalizeDate('05/11/2026'), '2026-11-05', 'dzień jest zawsze pierwszy');
+  assert.equal(B.normalizeDate('05/11', '2026-10-24'), '2026-11-05');
+  assert.equal(B.normalizeDate('11/25/2026'), null, 'układ amerykański jest odrzucany, nie zgadywany');
   assert.equal(B.normalizeDate('2026-2-30'), null);
   assert.equal(B.normalizeDate('31.04.2026'), null);
   assert.equal(B.normalizeDate('29.02.2028'), '2028-02-29');
@@ -334,8 +337,8 @@ test('taskLine: oddany tekst nie jest „po terminie”, ma 📝 i zachowuje pil
   const base = { id: '1', name: 'Tekst', url: 'https://x/1', assigneeId: '5', due: '2026-10-20', urgent: false };
   const today = '2026-10-24';
   assert.equal(B.taskLine({ ...base, status: 'W pisaniu' }, today), '🔴 [Tekst](https://x/1) <@5> · 20.10, po terminie o 4 dni');
-  assert.equal(B.taskLine({ ...base, status: 'Do redakcji' }, today), '📝 [Tekst](https://x/1) <@5> · tekst oddany');
-  assert.equal(B.taskLine({ ...base, status: 'Do publikacji', urgent: true }, today), '📝 🔥 [Tekst](https://x/1) <@5> · tekst oddany', 'pilne dalej wypycha tekst na górę kolumny');
+  assert.equal(B.taskLine({ ...base, status: 'Do redakcji' }, today), '📝 [Tekst](https://x/1) <@5> · tekst oddany · oddanie 20.10');
+  assert.equal(B.taskLine({ ...base, status: 'Do publikacji', urgent: true }, today), '📝 🔥 [Tekst](https://x/1) <@5> · tekst oddany · oddanie 20.10', 'pilne dalej wypycha tekst na górę kolumny');
   assert.equal(B.taskLine({ ...base, status: 'Do redakcji', due: null, assigneeId: null }, today), '📝 [Tekst](https://x/1) · bez osoby · tekst oddany');
   assert.equal(B.taskLine({ ...base, status: 'Opublikowane' }, today), '✅ [Tekst](https://x/1) <@5>', 'opublikowane bez zmian');
 });
@@ -402,14 +405,14 @@ test('taskLine z dwoma terminami: znacznik i odliczanie dotyczą terminu, który
   assert.equal(B.taskLine({ ...base, status: 'W pisaniu' }, today), '🟠 [Tekst](https://x/1) <@5> · 25.10, jutro · publikacja 28.10');
   assert.equal(B.taskLine({ ...base, status: 'W pisaniu', pubDue: '2026-10-24' }, today), '🟠 [Tekst](https://x/1) <@5> · publikacja 24.10, dziś · oddanie 25.10', 'premiera przed oddaniem');
   assert.equal(B.taskLine({ ...base, status: 'W pisaniu', due: null }, today), '🟢 [Tekst](https://x/1) <@5> · publikacja 28.10, za 4 dni');
-  assert.equal(B.taskLine({ ...base, status: 'Do redakcji' }, today), '🟢 [Tekst](https://x/1) <@5> · tekst oddany · publikacja 28.10, za 4 dni');
-  assert.equal(B.taskLine({ ...base, status: 'Do publikacji', pubDue: '2026-10-23' }, today), '🔴 [Tekst](https://x/1) <@5> · tekst oddany · publikacja 23.10, po terminie o 1 dzień', 'po oddaniu liczy się premiera');
-  assert.equal(B.taskLine({ ...base, status: 'Do redakcji', pubDue: null }, today), '📝 [Tekst](https://x/1) <@5> · tekst oddany', 'bez publikacji jak w v4');
+  assert.equal(B.taskLine({ ...base, status: 'Do redakcji' }, today), '🟢 [Tekst](https://x/1) <@5> · tekst oddany · publikacja 28.10, za 4 dni · oddanie 25.10');
+  assert.equal(B.taskLine({ ...base, status: 'Do publikacji', pubDue: '2026-10-23' }, today), '🔴 [Tekst](https://x/1) <@5> · tekst oddany · publikacja 23.10, po terminie o 1 dzień · oddanie 25.10', 'po oddaniu liczy się premiera');
+  assert.equal(B.taskLine({ ...base, status: 'Do redakcji', pubDue: null }, today), '📝 [Tekst](https://x/1) <@5> · tekst oddany · oddanie 25.10', 'bez publikacji nic się nie odlicza');
   assert.equal(B.taskLine({ ...base, status: 'Opublikowane', pubDue: '2026-10-01' }, today), '✅ [Tekst](https://x/1) <@5>', 'opublikowane nigdy po terminie, nawet z minioną premierą');
   assert.equal(B.taskLine({ ...base, status: 'W pisaniu', due: '2026-10-20' }, today), '🔴 [Tekst](https://x/1) <@5> · 20.10, po terminie o 4 dni · publikacja 28.10', 'oddanie po terminie, publikacja jeszcze przed nami');
 });
 
-test('compareTasks, summaryCounts, filterTasks i digest używają terminu, który się liczy', () => {
+test('summaryCounts, filterTasks i digest używają terminu, który się liczy, a kolejność idzie według terminu oddania', () => {
   const mk = (id, status, due, pubDue, assigneeId = '5') => ({ id, name: `T${id}`, url: `u${id}`, status, assigneeId, due, pubDue });
   const today = '2026-10-24';
   const tasks = [
@@ -422,7 +425,7 @@ test('compareTasks, summaryCounts, filterTasks i digest używają terminu, któr
   ];
   assert.deepEqual(B.summaryCounts(tasks, today), { open: 5, overdue: 2, soon: 2, unassigned: 0, urgent: 0 });
   assert.deepEqual(B.filterTasks(tasks, 'po-terminie', '5', today).map((t) => t.id).sort(), ['1', '3']);
-  assert.deepEqual([...tasks].sort(B.compareTasks).map((t) => t.id), ['3', '1', '5', '2', '4', '6'], 'najbliższy liczony termin pierwszy (zadanie 2 liczy się od premiery 26.10), bez terminu na końcu');
+  assert.deepEqual([...tasks].sort(B.compareTasks).map((t) => t.id), ['6', '2', '3', '4', '5', '1'], 'termin oddania rosnąco, publikacja nie zmienia kolejności');
   const s = B.digestSections(tasks, today);
   assert.deepEqual(s.overdue.map((t) => t.id), ['3', '1']);
   assert.deepEqual(s.soon.map((t) => t.id), ['5', '2']);

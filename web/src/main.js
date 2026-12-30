@@ -2,12 +2,12 @@
 // Start strony: ustalenie trybu (Activity albo przeglądarka), logowanie, pierwsze pobranie tablicy i odświeżanie w tle.
 import { h, clear, icon, toast } from './dom.js';
 import { api, configureApi } from './api.js';
-import { createStore, FILTERS } from './store.js';
+import { createStore, FILTERS, SORTS } from './store.js';
 import { createBoard } from './board.js';
 import { createDrag } from './drag.js';
 import { createDialogs } from './dialogs.js';
 import { createActions } from './actions.js';
-import { avatarEl } from './people.js';
+import { avatarEl, personName } from './people.js';
 import { isActivity, startActivity, startWeb, ERROR_TEXT } from './auth.js';
 
 const POLL_MS = 8000;
@@ -194,6 +194,22 @@ async function boot() {
   const filterButtons = FILTERS.map(([key, label]) => h('button', {
     type: 'button', 'aria-pressed': 'false', dataset: { filter: key }, text: label, onClick: () => store.setFilter(key),
   }));
+  const searchInput = h('input', { type: 'search', id: 'search', placeholder: 'Szukaj tytułu', 'aria-label': 'Szukaj tytułu', autocomplete: 'off', onInput: () => store.setQuery(searchInput.value) });
+  const personFilter = h('select', { id: 'person-filter', 'aria-label': 'Pokaż zadania osoby', onChange: () => store.setPerson(personFilter.value) });
+  const sortSelect = h('select', { id: 'sort', 'aria-label': 'Sortowanie', onChange: () => store.setSort(sortSelect.value) },
+    ...SORTS.map(([key, label]) => h('option', { value: key, text: `Sortuj: ${label.toLowerCase()}` })));
+  sortSelect.value = store.state.sort;
+  // Na liście są osoby, które mają zadania na tablicy (i wybrana, nawet gdy jej ostatnie zadanie zniknęło).
+  function syncPersonFilter(s) {
+    const ids = [...new Set(s.tasks.map((t) => t.assigneeId).concat(s.person).filter(Boolean))];
+    const list = ids.map((id) => [id, personName(s, id)]).sort((a, b) => a[1].localeCompare(b[1], 'pl'));
+    const sig = JSON.stringify(list);
+    if (personFilter.dataset.sig === sig || document.activeElement === personFilter) return;
+    personFilter.dataset.sig = sig;
+    clear(personFilter);
+    personFilter.append(h('option', { value: '', text: 'Wszystkie osoby' }), ...list.map(([id, name]) => h('option', { value: id, text: name })));
+    personFilter.value = s.person;
+  }
   const newBtn = h('button', { type: 'button', class: 'btn primary', onClick: () => dialogs.openNew(newBtn) },
     icon('plus'), h('span', { text: 'Nowe' }), h('span', { class: 'long', text: ' zadanie' }));
   const userChip = h('span', { class: 'user-chip' });
@@ -201,12 +217,14 @@ async function boot() {
   const topbar = h('header', { class: 'topbar' },
     h('div', { class: 'brand' }, h('h1', { text: 'Tablica redakcji' }), h('small', { text: 'GameBy.pl' })),
     h('div', { class: 'filters', role: 'group', 'aria-label': 'Filtr zadań' }, ...filterButtons),
+    h('div', { class: 'tools' }, searchInput, personFilter, sortSelect),
     dot, newBtn, userChip);
   const shell = h('div', { class: 'shell' }, topbar, noteEl, board.tabsEl, board.boardEl);
 
   function renderHeader() {
     const s = store.state;
     for (const b of filterButtons) b.setAttribute('aria-pressed', String(b.dataset.filter === s.filter));
+    syncPersonFilter(s);
     dot.className = `status-dot${s.online ? '' : ' offline'}`;
     dot.textContent = s.online ? 'Na żywo' : 'Brak połączenia, próbuję dalej';
     noteEl.hidden = !s.note;

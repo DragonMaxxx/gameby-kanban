@@ -12,6 +12,17 @@ export function shortDate(s) {
   return m ? `${+m[3]} ${MONTHS[+m[2] - 1]}` : '';
 }
 
+// Data w polach formularza: zawsze DD.MM.RRRR, niezależnie od języka przeglądarki (systemowe pole daty pokazywało MM/DD w angielskiej).
+export function plDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : '';
+}
+
+export function isoDate(text) {
+  const m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(String(text || '').trim());
+  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+}
+
 // Termin na karcie: kolor zależy od tego, ile zostało (liczone od dnia podanego przez serwer, czyli w strefie redakcji).
 export function dueInfo(due, today) {
   const d = dayNumber(due);
@@ -35,12 +46,13 @@ export function dueChips(task, today, handedIn) {
   const wi = write ? dueInfo(write, today) : null;
   const pi = pub ? dueInfo(pub, today) : null;
   const pubChip = (i) => ({ text: `publikacja ${i.text}`, tone: i.tone, label: `Publikacja: ${i.text}` });
+  const note = (kind, iso) => ({ text: `${kind} ${shortDate(iso)}`, tone: 'ok', label: `${kind === 'oddanie' ? 'Oddanie' : 'Publikacja'}: ${shortDate(iso)}` });
   if (handedIn) {
-    if (pi) return [pubChip(pi)];
-    return wi ? [{ text: 'tekst oddany', tone: 'done', label: 'Tekst oddany' }] : [];
+    // Kolumny są ułożone według terminu oddania, więc zostaje na karcie jako notatka.
+    const main = pi ? [pubChip(pi)] : wi ? [{ text: 'tekst oddany', tone: 'done', label: 'Tekst oddany' }] : [];
+    return wi ? [...main, note('oddanie', write)] : main;
   }
   const writeChip = (i) => ({ text: i.text, tone: i.tone, label: `Termin: ${i.text}` });
-  const note = (kind, iso) => ({ text: `${kind} ${shortDate(iso)}`, tone: 'ok', label: `${kind === 'oddanie' ? 'Oddanie' : 'Publikacja'}: ${shortDate(iso)}` });
   if (wi && pi) return write <= pub ? [writeChip(wi), note('publikacja', pub)] : [pubChip(pi), note('oddanie', write)];
   if (wi) return [writeChip(wi)];
   if (pi) return [pubChip(pi)];

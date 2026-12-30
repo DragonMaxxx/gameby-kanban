@@ -1,7 +1,7 @@
 // Autor: Mateusz Bartoszewicz
 // Okno zadania (status, osoba, termin, pilne) i okno nowego zadania. Każda akcja idzie do bota, który sprawdza uprawnienia jeszcze raz.
 import { h, clear, append, icon, toast } from './dom.js';
-import { safeDiscordUrl, SOCIAL } from './format.js';
+import { isoDate, plDate, safeDiscordUrl, SOCIAL } from './format.js';
 import { avatarEl, personName } from './people.js';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -39,6 +39,20 @@ function personSelect(state, selectedId, { id }) {
   if (selectedId && !ids.has(selectedId)) select.append(h('option', { value: selectedId, text: personName(state, selectedId) }));
   select.value = selectedId || '';
   return select;
+}
+
+// Pole daty: tekst DD.MM.RRRR i przycisk kalendarza. Samo <input type="date"> pokazuje datę w układzie języka przeglądarki (np. MM/DD),
+// czego strona nie może zmienić, więc służy tu tylko jako niewidoczny przycisk otwierający kalendarz.
+function dateField({ id, label }) {
+  const input = h('input', { type: 'text', id, 'aria-label': label, placeholder: 'DD.MM.RRRR', maxLength: 10, autocomplete: 'off' });
+  const native = h('input', { type: 'date', class: 'date-native', tabindex: '-1', 'aria-hidden': 'true', title: 'Wybierz z kalendarza' });
+  const sync = () => { native.value = isoDate(input.value); };
+  native.addEventListener('pointerdown', sync);
+  native.addEventListener('change', () => {
+    input.value = plDate(native.value);
+    input.dispatchEvent(new Event('input'));
+  });
+  return { input, el: h('div', { class: 'date-field' }, input, h('span', { class: 'date-pick' }, icon('calendar'), native)) };
 }
 
 export function createDialogs({ store, actions, openLink }) {
@@ -90,7 +104,7 @@ export function createDialogs({ store, actions, openLink }) {
     bindSelect(select);
     selectWrap.append(select);
 
-    const dueInput = h('input', { type: 'date', id: 'due-input', 'aria-label': 'Termin oddania tekstu', placeholder: 'RRRR-MM-DD', maxLength: 10 });
+    const { input: dueInput, el: dueField } = dateField({ id: 'due-input', label: 'Termin oddania tekstu' });
     dueInput.addEventListener('input', () => { dueDirty = true; });
     const dueSave = h('button', { type: 'button', class: 'btn', text: 'Zapisz termin', onClick: () => run(async () => {
       const r = await actions.due(store.task(taskId), { due: dueInput.value });
@@ -105,7 +119,7 @@ export function createDialogs({ store, actions, openLink }) {
     }) });
 
     // Termin publikacji (premiera, embargo) jest osobny: nie znika po oddaniu tekstu, tylko zaczyna się liczyć sam.
-    const pubInput = h('input', { type: 'date', id: 'pub-input', 'aria-label': 'Termin publikacji', placeholder: 'RRRR-MM-DD', maxLength: 10 });
+    const { input: pubInput, el: pubField } = dateField({ id: 'pub-input', label: 'Termin publikacji' });
     pubInput.addEventListener('input', () => { pubDirty = true; });
     const pubSave = h('button', { type: 'button', class: 'btn', text: 'Zapisz publikację', onClick: () => run(async () => {
       const r = await actions.due(store.task(taskId), { pubDue: pubInput.value });
@@ -152,8 +166,8 @@ export function createDialogs({ store, actions, openLink }) {
       h('div', { class: 'field' }, h('span', { class: 'label', id: 'status-label', text: 'Status' }), statusGrid, statusHint),
       h('div', { class: 'field' }, h('span', { class: 'label', text: 'Osoba' }), whoLine,
         h('div', { class: 'row' }, takeBtn, releaseBtn), h('div', { class: 'row' }, h('label', { for: 'assign-select', class: 'hint', text: 'Przydziel komuś innemu:' })), selectWrap),
-      h('div', { class: 'field' }, h('label', { for: 'due-input', text: 'Termin oddania tekstu' }), h('div', { class: 'row' }, dueInput, dueSave, dueClear)),
-      h('div', { class: 'field' }, h('label', { for: 'pub-input', text: 'Termin publikacji' }), h('div', { class: 'row' }, pubInput, pubSave, pubClear),
+      h('div', { class: 'field' }, h('label', { for: 'due-input', text: 'Termin oddania tekstu' }), h('div', { class: 'row' }, dueField, dueSave, dueClear)),
+      h('div', { class: 'field' }, h('label', { for: 'pub-input', text: 'Termin publikacji' }), h('div', { class: 'row' }, pubField, pubSave, pubClear),
         h('p', { class: 'hint', text: 'Np. premiera lub embargo. Po oddaniu tekstu liczy się już tylko ten termin.' })),
       h('div', { class: 'field' }, h('span', { class: 'label', text: 'Priorytet' }), h('label', { class: 'switch', for: 'urgent-input' }, urgent, 'Pilne')),
       socialField,
@@ -213,9 +227,9 @@ export function createDialogs({ store, actions, openLink }) {
       } else if (document.activeElement !== select && !busy) {
         select.value = t.assigneeId || '';
       }
-      if (!dueDirty && document.activeElement !== dueInput) dueInput.value = t.due || '';
+      if (!dueDirty && document.activeElement !== dueInput) dueInput.value = plDate(t.due);
       dueClear.hidden = !t.due;
-      if (!pubDirty && document.activeElement !== pubInput) pubInput.value = t.pubDue || '';
+      if (!pubDirty && document.activeElement !== pubInput) pubInput.value = plDate(t.pubDue);
       pubClear.hidden = !t.pubDue;
       // W trakcie zapisu zostawiamy to, co wybrała osoba; po odpowiedzi bota (albo błędzie) wraca stan z serwera.
       if (!busy) urgent.checked = t.urgent;
@@ -243,8 +257,8 @@ export function createDialogs({ store, actions, openLink }) {
     const state = store.state;
     const titleInput = h('input', { type: 'text', id: 'new-title', maxLength: 100, required: true, autocomplete: 'off', placeholder: 'np. Recenzja nowego Zeldy' });
     const person = personSelect(state, '', { id: 'new-person' });
-    const due = h('input', { type: 'date', id: 'new-due', placeholder: 'RRRR-MM-DD', maxLength: 10 });
-    const pubDue = h('input', { type: 'date', id: 'new-pubdue', placeholder: 'RRRR-MM-DD', maxLength: 10 });
+    const { input: due, el: dueField } = dateField({ id: 'new-due', label: 'Termin oddania tekstu (opcjonalnie)' });
+    const { input: pubDue, el: pubField } = dateField({ id: 'new-pubdue', label: 'Termin publikacji (opcjonalnie)' });
     const desc = h('textarea', { id: 'new-desc', maxLength: 1500, placeholder: 'Opcjonalnie: źródła, wytyczne, linki' });
     const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
     const submit = h('button', { type: 'submit', class: 'btn primary', text: 'Dodaj zadanie' });
@@ -254,8 +268,8 @@ export function createDialogs({ store, actions, openLink }) {
         h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Zamknij', onClick: closeAll }, icon('close'))),
       h('div', { class: 'field' }, h('label', { for: 'new-title', text: 'Tytuł' }), titleInput),
       h('div', { class: 'field' }, h('label', { for: 'new-person', text: 'Osoba (opcjonalnie)' }), person),
-      h('div', { class: 'field' }, h('label', { for: 'new-due', text: 'Termin oddania tekstu (opcjonalnie)' }), due),
-      h('div', { class: 'field' }, h('label', { for: 'new-pubdue', text: 'Termin publikacji (opcjonalnie)' }), pubDue),
+      h('div', { class: 'field' }, h('label', { for: 'new-due', text: 'Termin oddania tekstu (opcjonalnie)' }), dueField),
+      h('div', { class: 'field' }, h('label', { for: 'new-pubdue', text: 'Termin publikacji (opcjonalnie)' }), pubField),
       h('div', { class: 'field' }, h('label', { for: 'new-desc', text: 'Opis (opcjonalnie)' }), desc),
       error,
       h('div', { class: 'actions' }, cancel, submit));

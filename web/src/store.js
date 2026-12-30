@@ -8,6 +8,24 @@ export const FILTERS = [
   ['free', 'Bez osoby'],
 ];
 
+const SORT_KEY = 'gb_sort';
+export const SORTS = [
+  ['due', 'Termin oddania'],
+  ['pub', 'Termin publikacji'],
+  ['person', 'Osoba'],
+  ['title', 'Tytuł'],
+];
+
+function loadSort() {
+  try {
+    const v = window.localStorage.getItem(SORT_KEY);
+    return SORTS.some(([k]) => k === v) ? v : 'due';
+  } catch { return 'due'; }
+}
+
+// Szukanie bez względu na wielkość liter i polskie znaki.
+const plain = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').trim();
+
 function loadFilter() {
   try {
     const v = window.localStorage.getItem(FILTER_KEY);
@@ -28,6 +46,9 @@ export function createStore() {
     note: '',
     people: new Map(), // id -> {id, name, avatar}
     filter: loadFilter(),
+    sort: loadSort(),
+    person: '', // numer osoby z listy albo pusty (wszyscy)
+    query: '', // szukany fragment tytułu
     tab: null, // aktywna zakładka w wąskim układzie
     online: true,
     activity: false,
@@ -42,6 +63,28 @@ export function createStore() {
       state.filter = f;
       try { window.localStorage.setItem(FILTER_KEY, f); } catch { /* pamięć przeglądarki bywa zablokowana, filtr działa dalej */ }
       store.emit();
+    },
+    setSort(v) {
+      state.sort = v;
+      try { window.localStorage.setItem(SORT_KEY, v); } catch { /* jak wyżej */ }
+      store.emit();
+    },
+    setPerson(id) { state.person = id; store.emit(); },
+    setQuery(q) { state.query = q; store.emit(); },
+    filterActive: () => state.filter !== 'all' || Boolean(state.person) || Boolean(plain(state.query)),
+    // Karty jednej kolumny w wybranej kolejności. Serwer podaje je według terminu oddania (Opublikowane: od najnowszych),
+    // a sortowanie jest stabilne, więc przy równych wartościach ta kolejność zostaje.
+    sorted(list, status) {
+      if (state.sort === 'title') return [...list].sort((a, b) => a.name.localeCompare(b.name, 'pl', { numeric: true }));
+      if (state.sort === 'person') {
+        const name = (t) => (state.people.get(t.assigneeId) || {}).name || '';
+        return [...list].sort((a, b) => Number(!a.assigneeId) - Number(!b.assigneeId) || name(a).localeCompare(name(b), 'pl'));
+      }
+      if (state.sort === 'pub' && status !== 'Opublikowane') {
+        const key = (t) => `${t.urgent ? 0 : 1}${t.pubDue || '9999'}`;
+        return [...list].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+      }
+      return list;
     },
     // Wynik /api/board. Zwraca numery osób przypisanych do zadań, których nie znamy z listy osób.
     applyBoard(data) {
@@ -77,6 +120,9 @@ export function createStore() {
       if (state.online !== v) { state.online = v; store.emit(); }
     },
     visible(task) {
+      if (state.person && task.assigneeId !== state.person) return false;
+      const q = plain(state.query);
+      if (q && !plain(task.name).includes(q)) return false;
       switch (state.filter) {
         case 'mine': return Boolean(state.me) && task.assigneeId === state.me.id;
         case 'urgent': return task.urgent;

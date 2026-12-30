@@ -390,7 +390,7 @@ test('okno zadania: status, osoba, termin i pilne zapisują się w Discordzie', 
     assert.equal(await page.locator('.status-btn', { hasText: 'Do publikacji' }).isDisabled(), true);
     assert.ok(await page.locator('.sheet .hint', { hasText: 'Do publikacji' }).isVisible());
     // termin
-    await page.fill('#due-input', '2026-11-05');
+    await page.fill('#due-input', '05.11.2026');
     await page.locator('button', { hasText: 'Zapisz termin' }).click();
     await page.waitForSelector('button:has-text("Usuń termin")');
     await page.waitForSelector(`${cardSel('Pomysł C')} .chip:has-text("5 lis")`);
@@ -484,8 +484,6 @@ test('okno zadania: "Biorę to" i "Zwolnij" oraz błąd serwera pokazany jako ko
     await page.locator('button', { hasText: 'Zwolnij' }).click();
     await page.waitForSelector(cardSel('Wolne zadanie', 'Pomysł'));
     // błędny termin: komunikat od bota, okno zostaje otwarte
-    // Pole daty nie przyjmie "jutro"; przeglądarki bez obsługi type=date pokazują zwykłe pole tekstowe, więc je symulujemy.
-    await page.evaluate(() => { document.querySelector('#due-input').type = 'text'; });
     await page.fill('#due-input', 'jutro');
     await page.locator('button', { hasText: 'Zapisz termin' }).click();
     await page.waitForSelector('.toast.error');
@@ -507,7 +505,7 @@ test('nowe zadanie: formularz tworzy post na forum z osobą, terminem i opisem; 
     assert.equal((t.fake.created || []).length, 0, 'pusty tytuł nie tworzy posta');
     await page.fill('#new-title', 'Zadanie z formularza');
     await page.selectOption('#new-person', ID.oliwia);
-    await page.fill('#new-due', '2026-11-12');
+    await page.fill('#new-due', '12.11.2026');
     await page.fill('#new-desc', 'Źródła w wątku');
     await page.locator('button[type="submit"]').click();
     await page.waitForSelector(cardSel('Zadanie z formularza', 'Przydzielone'));
@@ -542,7 +540,7 @@ test('dwa terminy na kartach: w pisaniu wcześniejszy z drugim jako notatką, po
     assert.match(await page.locator(cardSel('Recenzja A', 'W pisaniu')).getAttribute('aria-label'), /Termin: 26 paź.*Publikacja: 28 paź/);
 
     await page.waitForSelector(`${cardSel('Do pub E', 'Do publikacji')} .chip.overdue`);
-    assert.deepEqual(await chips('Do pub E', 'Do publikacji'), ['publikacja 23 paź · po terminie'], 'po oddaniu liczy się tylko premiera');
+    assert.deepEqual(await chips('Do pub E', 'Do publikacji'), ['publikacja 23 paź · po terminie', 'oddanie 20 paź'], 'po oddaniu liczy się premiera, oddanie to notatka');
     assert.match(await page.locator(cardSel('Do pub E', 'Do publikacji')).getAttribute('aria-label'), /Publikacja: 23 paź · po terminie/);
 
     const a = await centerOf(page.locator(cardSel('Recenzja A', 'W pisaniu')));
@@ -550,7 +548,7 @@ test('dwa terminy na kartach: w pisaniu wcześniejszy z drugim jako notatką, po
     await mouseDrag(page, a, b);
     await page.waitForSelector(cardSel('Recenzja A', 'Do redakcji'));
     await page.waitForSelector(`${cardSel('Recenzja A', 'Do redakcji')} .chip:has-text("publikacja 28 paź")`);
-    assert.deepEqual(await chips('Recenzja A', 'Do redakcji'), ['publikacja 28 paź'], 'oddanie przestało się liczyć, została premiera');
+    assert.deepEqual(await chips('Recenzja A', 'Do redakcji'), ['publikacja 28 paź', 'oddanie 26 paź'], 'liczy się premiera, oddanie zostaje jako notatka');
 
     // opublikowane: żadnej plakietki, mimo minionej premiery
     assert.equal((await t.call(szef, 'POST', '/api/move', { id: forPublication, status: 'Opublikowane' })).status, 200);
@@ -569,17 +567,26 @@ test('okno zadania: termin publikacji zapisuje się i usuwa osobno, nie rusząc 
     await page.locator(cardSel('Pomysł C')).click();
     await page.waitForSelector('.sheet');
     assert.equal(await page.locator('button', { hasText: 'Usuń publikację' }).isHidden(), true, 'bez terminu nie ma czego usuwać');
-    await page.fill('#due-input', '2026-11-05');
+    await page.fill('#due-input', '05.11.2026');
     await page.locator('button', { hasText: 'Zapisz termin' }).click();
     await page.waitForSelector('button:has-text("Usuń termin")');
-    await page.fill('#pub-input', '2026-11-12');
+    await page.fill('#pub-input', '12.11.2026');
     await page.locator('button', { hasText: 'Zapisz publikację' }).click();
     await page.waitForSelector('button:has-text("Usuń publikację")');
     await page.waitForSelector(`${cardSel('Pomysł C')} .chip:has-text("publikacja 12 lis")`);
     let task = (await boardOf(t, session)).json.tasks.find((x) => x.id === id);
     assert.deepEqual([task.due, task.pubDue], ['2026-11-05', '2026-11-12']);
-    assert.equal(await page.inputValue('#due-input'), '2026-11-05');
-    assert.equal(await page.inputValue('#pub-input'), '2026-11-12');
+    assert.equal(await page.inputValue('#due-input'), '05.11.2026', 'pole tekstowe: dzień zawsze przed miesiącem');
+    assert.equal(await page.inputValue('#pub-input'), '12.11.2026');
+
+    // kalendarz wpisuje wybrany dzień do pola tekstowego, a otwiera się na zapisanej dacie
+    const pick = page.locator('.date-native').nth(1);
+    await pick.click();
+    assert.equal(await pick.inputValue(), '2026-11-12');
+    await page.keyboard.press('Escape');
+    await pick.evaluate((el) => { el.value = '2026-12-03'; el.dispatchEvent(new Event('change')); });
+    assert.equal(await page.inputValue('#pub-input'), '03.12.2026');
+    assert.equal(await page.locator('.sheet').count(), 1);
 
     await page.locator('button', { hasText: 'Usuń publikację' }).click();
     await page.waitForSelector(`${cardSel('Pomysł C')} .chip:has-text("publikacja")`, { state: 'detached' });
@@ -588,7 +595,6 @@ test('okno zadania: termin publikacji zapisuje się i usuwa osobno, nie rusząc 
     assert.equal(await page.inputValue('#pub-input'), '');
 
     // błędny termin publikacji: komunikat od bota, okno zostaje otwarte
-    await page.evaluate(() => { document.querySelector('#pub-input').type = 'text'; });
     await page.fill('#pub-input', 'premiera');
     await page.locator('button', { hasText: 'Zapisz publikację' }).click();
     await page.waitForSelector('.toast.error');
@@ -605,8 +611,8 @@ test('nowe zadanie: formularz ma osobne pole terminu publikacji', { skip: SKIP }
     await page.locator('.topbar .btn.primary').click();
     await page.waitForSelector('#new-title');
     await page.fill('#new-title', 'Premiera gry');
-    await page.fill('#new-due', '2026-11-10');
-    await page.fill('#new-pubdue', '2026-11-12');
+    await page.fill('#new-due', '10.11.2026');
+    await page.fill('#new-pubdue', '12.11.2026');
     await page.locator('button[type="submit"]').click();
     await page.waitForSelector(`${cardSel('Premiera gry', 'Pomysł')} .chip:has-text("publikacja 12 lis")`);
     const task = (await boardOf(t, session)).json.tasks.find((x) => x.name === 'Premiera gry');
@@ -637,6 +643,40 @@ test('filtry: Moje, Pilne i Bez osoby ograniczają karty i liczniki, a wybór je
     await page.reload();
     await page.waitForSelector('.card');
     assert.equal(await page.locator('.filters button[aria-pressed="true"]').innerText(), 'Bez osoby', 'filtr przetrwał przeładowanie');
+  } finally { await ctx.close(); }
+}));
+
+test('szukanie, filtr osoby i sortowanie: zawężają i układają karty, wybór sortowania jest pamiętany', { skip: SKIP }, () => withSite({}, async (t) => {
+  const { ctx, page, problems, session } = await openAs(t, browser, ID.autor);
+  try {
+    const szef = await t.login(ID.szef);
+    for (const [title, due, pubDue, userId] of [
+      ['Żółw', '2026-11-03', '2026-11-04', ID.oliwia], ['Ananas', '2026-11-01', '2026-11-20', ID.autor], ['Mango', '2026-11-02', '2026-11-10', ID.oliwia],
+    ]) assert.ok((await t.call(szef, 'POST', '/api/task', { title, due, pubDue, userId })).status < 300);
+    await ready(page);
+    await page.waitForSelector(cardSel('Mango', 'Przydzielone'));
+    const col = () => page.locator(`${colSel('Przydzielone')} .card-title`).allInnerTexts();
+    assert.deepEqual(await col(), ['Ananas', 'Mango', 'Żółw'], 'domyślnie termin oddania');
+    await page.selectOption('#sort', 'pub');
+    assert.deepEqual(await col(), ['Żółw', 'Mango', 'Ananas']);
+    await page.selectOption('#sort', 'title');
+    assert.deepEqual(await col(), ['Ananas', 'Mango', 'Żółw']);
+    await page.selectOption('#sort', 'person');
+    const people = await page.locator(`${colSel('Przydzielone')} .who`).allInnerTexts();
+    assert.deepEqual(people, [...people].sort((a, b) => a.localeCompare(b, 'pl')));
+
+    await page.selectOption('#person-filter', ID.oliwia);
+    assert.deepEqual((await col()).sort(), ['Mango', 'Żółw'].sort());
+    await page.fill('#search', 'ZOL');
+    assert.deepEqual(await col(), ['Żółw'], 'bez polskich znaków i wielkości liter');
+    await page.fill('#search', '');
+    await page.selectOption('#person-filter', '');
+    assert.equal((await col()).length, 3);
+    await page.reload();
+    await page.waitForSelector('.card');
+    assert.equal(await page.inputValue('#sort'), 'person', 'sortowanie przetrwało przeładowanie');
+    assert.ok((await boardOf(t, session)).json.tasks.length >= 3);
+    assert.deepEqual(problems, []);
   } finally { await ctx.close(); }
 }));
 

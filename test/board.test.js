@@ -310,20 +310,20 @@ test('filterTasks i renderList: widoki Moje, Bez osoby, Po terminie, Pilne, Wszy
   assert.equal(B.renderList('Pusto', [], '2026-10-24').description, 'Nic tu nie ma.');
 });
 
-test('Opublikowane: najnowszy post na górze niezależnie od terminu i priorytetu (kolumna, /tablica)', () => {
+test('Opublikowane: tekst z terminem oddania przed tekstami bez daty, dalej nowsze posty, bez „po terminie” (kolumna, /tablica)', () => {
   const mk = (id, over = {}) => ({ id, name: `P${id}`, url: `u${id}`, status: 'Opublikowane', assigneeId: null, due: null, ...over });
   const tasks = [mk('1001'), mk('1002'), mk('1003'), mk('1004'), mk('1005'), mk('1006', { due: '2026-10-01', urgent: true }), mk('1007')];
   const col = B.renderColumn('Opublikowane', tasks, '2026-10-24');
   const lines = col.description.split('\n');
-  assert.match(lines[0], /P1007/);
-  assert.match(lines[1], /P1006/, 'z terminem i pilne, ale nie wypchnięte na koniec');
+  assert.match(lines[0], /P1006/);
+  assert.match(lines[1], /P1007/);
   assert.match(lines[4], /P1003/);
   assert.match(lines[5], /… i 2 więcej/);
   assert.doesNotMatch(col.description, /P1001/);
   const board = B.renderBoard(tasks, '2026-10-24');
   const field = board.fields.find((f) => f.name.startsWith('Opublikowane'));
-  assert.match(field.value.split('\n')[0], /P1007/);
-  assert.doesNotMatch(field.value.split('\n')[1], /po terminie/);
+  assert.match(field.value.split('\n')[0], /P1006/);
+  assert.doesNotMatch(field.value, /po terminie/);
 });
 
 // ---------------------------------------------------------------- zakończone pisanie (oddany tekst)
@@ -452,8 +452,12 @@ test('cardPayload z dwoma terminami: pola Oddanie tekstu i Publikacja, „tekst 
   assert.equal(writing.components[1].components.find((b) => b.toJSON().label === 'Terminy').toJSON().custom_id, 'kb:due', 'stare karty z kb:due dalej działają');
 });
 
-test('Opublikowane: ostatnio opublikowany tekst na górze, przy równych datach nowszy post', () => {
+test('Opublikowane: najpóźniejszy termin oddania na górze, bez terminów dzień publikacji, przy równych datach nowszy post', () => {
   const t = (id, doneAt) => ({ id, name: id, url: 'https://x', status: 'Opublikowane', doneAt });
   const list = [t('1', '2026-10-01'), t('2', '2026-10-20T08:00:00.000Z'), t('3', '2026-10-05'), t('4', '2026-10-05'), t('5', null)];
   assert.deepEqual(list.sort(B.newestFirst).map((x) => x.id), ['2', '4', '3', '1', '5']);
+  // termin oddania jest ważniejszy niż dzień publikacji
+  const d = (id, due, pubDue, doneAt) => ({ ...t(id, doneAt), due, pubDue });
+  const dated = [d('1', '2026-10-20', null, '2026-11-09'), d('2', '2026-11-03', null, '2026-11-04'), d('3', null, '2026-10-25', '2026-11-20')];
+  assert.deepEqual(dated.sort(B.newestFirst).map((x) => x.id), ['2', '3', '1']);
 });

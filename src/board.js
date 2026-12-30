@@ -229,9 +229,12 @@ function compareTasks(a, b) {
   return compareIds(a.id, b.id);
 }
 
-// Opublikowane: ostatnio opublikowany tekst na górze (termin i priorytet już się nie liczą). Przy równych datach nowszy post.
+// Opublikowane: najpóźniejszy termin oddania na górze (bez niego termin publikacji, a na końcu doneAt); priorytet już się nie liczy.
+// Przy równych dniach później opublikowany, potem nowszy post.
 // doneAt: data publikacji (RRRR-MM-DD, opcjonalnie z godziną) albo jej najlepsze przybliżenie, patrz resolveTask w bot.js.
 function newestFirst(a, b) {
+  const day = (t) => String(t.due || t.pubDue || t.doneAt || '').slice(0, 10);
+  if (day(a) !== day(b)) return day(a) < day(b) ? 1 : -1;
   const da = a.doneAt || '';
   const db = b.doneAt || '';
   if (da !== db) return da < db ? 1 : -1;

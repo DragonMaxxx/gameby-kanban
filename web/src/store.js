@@ -72,7 +72,7 @@ export function createStore() {
     setPerson(id) { state.person = id; store.emit(); },
     setQuery(q) { state.query = q; store.emit(); },
     filterActive: () => state.filter !== 'all' || Boolean(state.person) || Boolean(plain(state.query)),
-    // Karty jednej kolumny w wybranej kolejności. Serwer podaje je według terminu oddania (Opublikowane: od najnowszych),
+    // Karty jednej kolumny w wybranej kolejności. Serwer podaje je według terminu oddania (Opublikowane: od najpóźniejszego),
     // a sortowanie jest stabilne, więc przy równych wartościach ta kolejność zostaje.
     sorted(list, status) {
       if (state.sort === 'title') return [...list].sort((a, b) => a.name.localeCompare(b.name, 'pl', { numeric: true }));
@@ -80,7 +80,11 @@ export function createStore() {
         const name = (t) => (state.people.get(t.assigneeId) || {}).name || '';
         return [...list].sort((a, b) => Number(!a.assigneeId) - Number(!b.assigneeId) || name(a).localeCompare(name(b), 'pl'));
       }
-      if (state.sort === 'pub' && status !== 'Opublikowane') {
+      if (state.sort === 'pub' && status === 'Opublikowane') {
+        const day = (t) => t.pubDue || t.due || '';
+        return [...list].sort((a, b) => (day(a) < day(b) ? 1 : day(a) > day(b) ? -1 : 0));
+      }
+      if (state.sort === 'pub') {
         const key = (t) => `${t.urgent ? 0 : 1}${t.pubDue || '9999'}`;
         return [...list].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
       }

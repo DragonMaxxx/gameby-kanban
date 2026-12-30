@@ -90,7 +90,7 @@ test('mysz: oddanie tekstu zamienia „po terminie” na „tekst oddany”, a c
   } finally { await ctx.close(); }
 }));
 
-test('opublikowane zadanie z terminem z przeszłości nie ma żadnej plakietki terminu, a oddane do publikacji pokazuje „tekst oddany”', { skip: SKIP }, () => withSite({}, async (t) => {
+test('opublikowane zadanie z terminem z przeszłości nie jest po terminie (data to szara notatka), a oddane do publikacji pokazuje „tekst oddany”', { skip: SKIP }, () => withSite({}, async (t) => {
   const { ctx, page, problems, session } = await openAs(t, browser, ID.autor);
   try {
     const szef = await t.login(ID.szef);
@@ -101,7 +101,7 @@ test('opublikowane zadanie z terminem z przeszłości nie ma żadnej plakietki t
     assert.equal((await t.call(szef, 'POST', '/api/due', { id: forPublication, due: '2026-10-20' })).status, 200);
     await ready(page);
     await page.waitForSelector(`${cardSel('Do pub E', 'Do publikacji')} .chip.done`);
-    assert.equal(await page.locator(`${cardSel('Stary D', 'Opublikowane')} .chip`).count(), 0, 'opublikowane nie pokazują terminu');
+    assert.deepEqual(await page.locator(`${cardSel('Stary D', 'Opublikowane')} .chip`).allInnerTexts(), ['oddanie 20 paź'], 'opublikowane: data to tylko notatka');
     assert.equal(await page.locator('.chip.overdue').count(), 0, 'nigdzie nie ma czerwonego „po terminie”');
     assert.equal(await page.locator(`${cardSel('Do pub E', 'Do publikacji')} .chip.done`).innerText(), 'tekst oddany');
     assert.deepEqual(problems, []);
@@ -521,7 +521,7 @@ test('nowe zadanie: formularz tworzy post na forum z osobą, terminem i opisem; 
 }));
 
 // ---------------------------------------------------------------- dwa terminy
-test('dwa terminy na kartach: w pisaniu wcześniejszy z drugim jako notatką, po oddaniu tylko publikacja (czerwona po terminie), opublikowane bez plakietek', { skip: SKIP }, () => withSite({}, async (t) => {
+test('dwa terminy na kartach: w pisaniu wcześniejszy z drugim jako notatką, po oddaniu tylko publikacja (czerwona po terminie), opublikowane z samymi notatkami', { skip: SKIP }, () => withSite({}, async (t) => {
   const { ctx, page, problems, session } = await openAs(t, browser, ID.autor);
   try {
     const board = await boardOf(t, session);
@@ -550,10 +550,10 @@ test('dwa terminy na kartach: w pisaniu wcześniejszy z drugim jako notatką, po
     await page.waitForSelector(`${cardSel('Recenzja A', 'Do redakcji')} .chip:has-text("publikacja 28 paź")`);
     assert.deepEqual(await chips('Recenzja A', 'Do redakcji'), ['publikacja 28 paź', 'oddanie 26 paź'], 'liczy się premiera, oddanie zostaje jako notatka');
 
-    // opublikowane: żadnej plakietki, mimo minionej premiery
+    // opublikowane: same notatki bez koloru, mimo minionej premiery
     assert.equal((await t.call(szef, 'POST', '/api/move', { id: forPublication, status: 'Opublikowane' })).status, 200);
     await page.waitForSelector(cardSel('Do pub E', 'Opublikowane'));
-    assert.equal(await page.locator(`${cardSel('Do pub E', 'Opublikowane')} .chip`).count(), 0);
+    assert.deepEqual(await page.locator(`${cardSel('Do pub E', 'Opublikowane')} .chip`).allInnerTexts(), ['oddanie 20 paź', 'publikacja 23 paź']);
     assert.equal(await page.locator('.chip.overdue').count(), 0, 'nigdzie nie ma czerwonego terminu');
     assert.deepEqual(problems, []);
   } finally { await ctx.close(); }
@@ -659,6 +659,17 @@ test('szukanie, filtr osoby i sortowanie: zawężają i układają karty, wybór
     assert.deepEqual(await col(), ['Ananas', 'Mango', 'Żółw'], 'domyślnie termin oddania');
     await page.selectOption('#sort', 'pub');
     assert.deepEqual(await col(), ['Żółw', 'Mango', 'Ananas']);
+    // Opublikowane: od najpóźniejszego, osobno według oddania i publikacji
+    for (const [title, due, pubDue] of [['Pub 1', '2026-10-20', '2026-11-09'], ['Pub 2', '2026-11-03', '2026-11-04']]) {
+      const made = await t.call(szef, 'POST', '/api/task', { title, due, pubDue, userId: ID.oliwia });
+      assert.equal((await t.call(szef, 'POST', '/api/move', { id: made.json.task.id, status: 'Opublikowane' })).status, 200);
+    }
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForSelector(cardSel('Pub 2', 'Opublikowane'));
+    const pub = async () => (await page.locator(`${colSel('Opublikowane')} .card-title`).allInnerTexts()).filter((x) => x.startsWith('Pub'));
+    assert.deepEqual(await pub(), ['Pub 1', 'Pub 2'], 'według publikacji');
+    await page.selectOption('#sort', 'due');
+    assert.deepEqual(await pub(), ['Pub 2', 'Pub 1'], 'według oddania');
     await page.selectOption('#sort', 'title');
     assert.deepEqual(await col(), ['Ananas', 'Mango', 'Żółw']);
     await page.selectOption('#sort', 'person');

@@ -48,7 +48,7 @@ Konsekwencje w poszczególnych miejscach:
 
 - na tablicy kropka i odliczanie dotyczą terminu, który się liczy, np. `🟠 … · 25.10, jutro · publikacja 28.10` albo `🟢 … · tekst oddany · publikacja 28.10, za 4 dni · oddanie 25.10`,
 - na karcie w poście są dwa pola: **Oddanie tekstu** (po oddaniu z dopiskiem „tekst oddany”, zapisana data zostaje) i **Publikacja**,
-- na stronie karta ma plakietkę terminu, który się liczy (po oddaniu: „publikacja 28 paź”, na czerwono po terminie), a drugi termin jako szarą notatkę; opublikowane nie mają plakietek,
+- na stronie karta ma plakietkę terminu, który się liczy (po oddaniu: „publikacja 28 paź”, na czerwono po terminie), a drugi termin jako szarą notatkę; opublikowane mają obie daty jako szare notatki,
 - liczniki „po terminie” i „termin w ciągu 3 dni” w nagłówku, filtr **Po terminie** i podsumowanie dnia używają tego samego terminu. Zadanie po oddaniu, z premierą za kilka dni, trafi więc do „Termin w ciągu 3 dni”, a po premierze do „Po terminie”,
 - ping w podsumowaniu dnia dostaje tylko autor, który **jeszcze pisze**. Termin publikacji po oddaniu tekstu pilnuje redakcja, więc autor nie jest już wołany.
 
@@ -148,7 +148,7 @@ Kolumny są ułożone według **terminu oddania tekstu** (pilne na górze; gdy n
 Na stronie każdy może ułożyć karty po swojemu (termin oddania, termin publikacji, osoba, tytuł; wybór zostaje w tej przeglądarce), pokazać zadania jednej osoby i szukać po tytule.
 
 Gdy tekst przechodzi z pisania do „Do redakcji”, bot pisze o tym na kanale podsumowania dnia. `REVIEW_PING_IDS` (numery osób po przecinku) dodaje oznaczenie, `REVIEW_NOTIFY=0` wyłącza wiadomość.
-Kolumna „Opublikowane” jest ułożona od ostatnio opublikowanych. Dla tekstów opublikowanych przed tą wersją bot bierze najbliższą znaną datę (termin publikacji, oddanie, termin oddania, założenie posta).
+Kolumna „Opublikowane” jest ułożona od najpóźniejszego terminu oddania. Bez niego liczy się termin publikacji, a gdy nie ma żadnego, dzień faktycznej publikacji.
 
 ## Uprawnienia
 

@@ -40,13 +40,14 @@ export function dueInfo(due, today) {
 // po oddaniu tekstu tylko publikacja, a dla opublikowanych żaden. Drugi termin jest tylko informacją, bez odliczania.
 // handedIn: tekst oddany (Do redakcji, Do publikacji, Opublikowane), czyli status z listy writingDone z serwera.
 export function dueChips(task, today, handedIn) {
-  if (task.status === 'Opublikowane') return [];
   const write = task.due || null;
   const pub = task.pubDue || null;
   const wi = write ? dueInfo(write, today) : null;
   const pi = pub ? dueInfo(pub, today) : null;
   const pubChip = (i) => ({ text: `publikacja ${i.text}`, tone: i.tone, label: `Publikacja: ${i.text}` });
   const note = (kind, iso) => ({ text: `${kind} ${shortDate(iso)}`, tone: 'ok', label: `${kind === 'oddanie' ? 'Oddanie' : 'Publikacja'}: ${shortDate(iso)}` });
+  // Opublikowane: nic się już nie odlicza, daty są szarą notatką, żeby było widać, według czego ułożona jest kolumna.
+  if (task.status === 'Opublikowane') return [wi && note('oddanie', write), pi && note('publikacja', pub)].filter(Boolean);
   if (handedIn) {
     // Kolumny są ułożone według terminu oddania, więc zostaje na karcie jako notatka.
     const main = pi ? [pubChip(pi)] : wi ? [{ text: 'tekst oddany', tone: 'done', label: 'Tekst oddany' }] : [];
